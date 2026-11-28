@@ -42,7 +42,8 @@ public class AccommodationAgent extends ProviderAgent {
             .filter(p -> matches(p, request))
             .min(Comparator.comparingDouble(AccommodationOffer::nightlyPriceEur))
             .map(p -> new Offer(p.nightlyPriceEur() * request.nights(),
-                    p.describe() + ", " + request.nights() + " night(s) x " + price(p.nightlyPriceEur()) + " EUR"))
+                    p.describe() + ", " + request.nights() + " night(s) x " + price(p.nightlyPriceEur()) + " EUR",
+                    p.offerFields(request.nights())))
             .orElse(null);
     }
 

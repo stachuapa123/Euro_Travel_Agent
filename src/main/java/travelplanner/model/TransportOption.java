@@ -4,6 +4,9 @@ import static travelplanner.model.TripRequestCsv.parseDouble;
 import static travelplanner.model.TripRequestCsv.parseInt;
 import static travelplanner.model.TripRequestCsv.parseYesNo;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
+
 /**
  * One connection from europe_travel_transport.csv. Field names match the CSV columns:
  *
@@ -47,6 +50,23 @@ public record TransportOption(
                 parseInt("transfers", f[11]),
                 parseDouble("comfort_score", f[12]),
                 parseYesNo("refundable", f[13]));
+    }
+
+    /** Fields sent in a PROPOSE for this connection, e.g. durationMin, transfers and comfort, not only the price. */
+    public Map<String, String> offerFields() {
+        Map<String, String> f = new LinkedHashMap<>();
+        f.put("offerId", optionId);
+        f.put("mode", mode.name());
+        f.put("provider", provider);
+        f.put("from", originCity);
+        f.put("to", destinationCity);
+        f.put("departure", departureTime);
+        f.put("arrival", arrivalTime);
+        f.put("durationMin", Integer.toString(durationMin));
+        f.put("transfers", Integer.toString(transfers));
+        f.put("comfort", MessageFields.number(comfortScore));
+        f.put("refundable", MessageFields.yesNo(refundable));
+        return f;
     }
 
     /** One-line summary, e.g. "TRAIN DanubeExpress Krakow-Warsaw 05:05-07:53 2h 48min 0 changes". */

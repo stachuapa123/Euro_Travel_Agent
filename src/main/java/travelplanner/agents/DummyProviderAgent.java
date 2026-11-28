@@ -7,13 +7,17 @@ import jade.domain.FIPAAgentManagement.DFAgentDescription;
 import jade.domain.FIPAAgentManagement.ServiceDescription;
 import jade.domain.FIPAException;
 import jade.lang.acl.ACLMessage;
+import travelplanner.model.MessageFields;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * Placeholder Transport / Accommodation agent: always offers the same thing and always confirms.
  * Arguments (from config): service type, price in EUR, description. Example:
  *   transport1:travelplanner.agents.DummyProviderAgent(transport,120,Train 4h 30min)
  *
- * PROPOSE content: type;price;description
+ * PROPOSE content: type=...;price=...;desc=... (key=value, see MessageFields)
  */
 public class DummyProviderAgent extends Agent {
 
@@ -21,7 +25,11 @@ public class DummyProviderAgent extends Agent {
     protected void setup() {
         Object[] args = getArguments(); // [0] is the config, then the values from config.properties
         String type = (String) args[1];
-        String offer = type + ";" + args[2] + ";" + args[3];
+        Map<String, String> fields = new LinkedHashMap<>();
+        fields.put("type", type);
+        fields.put("price", (String) args[2]);
+        fields.put("desc", (String) args[3]);
+        String offer = MessageFields.write(fields);
 
         // Register in the yellow pages so the Planner can find us
         DFAgentDescription dfd = new DFAgentDescription();

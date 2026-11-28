@@ -41,7 +41,7 @@ public class TransportAgent extends ProviderAgent {
         return options.stream()
                 .filter(o -> matches(o, request))
                 .min(Comparator.comparingDouble(TransportOption::priceEur))
-                .map(o -> new Offer(o.priceEur(), o.describe()))
+                .map(o -> new Offer(o.priceEur(), o.describe(), o.offerFields()))
                 .orElse(null);
     }
 

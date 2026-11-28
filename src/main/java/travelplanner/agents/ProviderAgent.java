@@ -7,12 +7,13 @@ import jade.domain.FIPAAgentManagement.DFAgentDescription;
 import jade.domain.FIPAAgentManagement.ServiceDescription;
 import jade.domain.FIPAException;
 import jade.lang.acl.ACLMessage;
+import travelplanner.model.MessageFields;
 import travelplanner.model.TripRequest;
 import travelplanner.model.TripRequestCsv;
 
-import java.math.BigDecimal;
-import java.math.RoundingMode;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -24,24 +25,38 @@ import java.util.TreeSet;
  *
  * Protocol (conversation-id = request_id):
  *   Planner --CFP(trip request CSV, see TripRequestCsv)--> provider
- *   provider --PROPOSE("type;totalPriceEur;description")--> Planner   when something matches
+ *   provider --PROPOSE(offer fields, see below)--> Planner              when something matches
  *   provider --REFUSE(reason)--> Planner                              when nothing matches or the CFP is unreadable
  *   Planner --ACCEPT_PROPOSAL--> provider --INFORM("Booking confirmed: description")--> Planner
  *                                         --FAILURE(reason)--> Planner  when no offer is open for that request
  *   Planner --REJECT_PROPOSAL--> provider (the open offer is dropped, no reply)
  *
  * Every CFP gets exactly one reply, because the Planner counts the answers it is still waiting for.
- * The description never contains ';' or line breaks, because the Planner and the Recommender split on them.
+ *
+ * PROPOSE content is key=value pairs (see MessageFields): always type (transport/accommodation),
+ * price (total EUR) and desc (one-line text, last), plus the facts the subclass adds, e.g.
+ *   type=transport;price=72.84;offerId=T0123;mode=TRAIN;...;durationMin=168;transfers=0;comfort=3.8;desc=...
  *
  * Arguments (from config): optional filters after the config, e.g. operator names or accommodation
  * types; no filters means the whole dataset.
  */
 public abstract class ProviderAgent extends Agent {
 
-    /** What a provider offers for one request: the total price and a one-line description. */
-    protected record Offer(double priceEur, String description) {
+    /** What a provider offers for one request: total price, one-line description and the facts to compare by. */
+    protected record Offer(double priceEur, String description, Map<String, String> fields) {
         protected Offer {
-            description = description.replaceAll("[;\\r\\n]", " ");
+            description = description.replaceAll("[;=\\r\\n]", " ");
+            fields = Collections.unmodifiableMap(new LinkedHashMap<>(fields)); // keeps the field order
+        }
+
+        /** PROPOSE content: type and price first, then the facts, then the description. */
+        String toContent(String type) {
+            Map<String, String> content = new LinkedHashMap<>();
+            content.put("type", type);
+            content.put("price", price(priceEur));
+            content.putAll(fields);
+            content.put("desc", description);
+            return MessageFields.write(content);
         }
     }
 
@@ -136,7 +151,7 @@ public abstract class ProviderAgent extends Agent {
         } else {
             openOffers.put(cfp.getConversationId(), offer);
             reply.setPerformative(ACLMessage.PROPOSE);
-            reply.setContent(serviceType() + ";" + price(offer.priceEur()) + ";" + offer.description());
+            reply.setContent(offer.toContent(serviceType()));
             System.out.println("[" + getLocalName() + "] PROPOSE " + request.requestId() + ": "
                     + price(offer.priceEur()) + " EUR " + offer.description());
         }
@@ -172,11 +187,11 @@ public abstract class ProviderAgent extends Agent {
 
     /** Money with exactly two decimals and a dot, e.g. 72.84. */
     protected static String price(double eur) {
-        return BigDecimal.valueOf(eur).setScale(2, RoundingMode.HALF_UP).toPlainString();
+        return MessageFields.money(eur);
     }
 
     /** Request limits without trailing zeros, e.g. 120 or 243.87. */
     protected static String num(double value) {
-        return BigDecimal.valueOf(value).stripTrailingZeros().toPlainString();
+        return MessageFields.number(value);
     }
 }

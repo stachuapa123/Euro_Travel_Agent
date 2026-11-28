@@ -5,7 +5,9 @@ import static travelplanner.model.TripRequestCsv.parseInt;
 import static travelplanner.model.TripRequestCsv.parseYesNo;
 
 import java.math.BigDecimal;
+import java.util.LinkedHashMap;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * One property from europe_travel_accommodation.csv. Field names match the CSV columns:
@@ -52,6 +54,24 @@ public record AccommodationOffer(
                 parseInt("capacity", f[12]),
                 parseYesNo("negotiation_enabled", f[13]),
                 parseInt("max_discount_percent", f[14]));
+    }
+
+    /** Fields sent in a PROPOSE for a stay of that many nights; max_discount_percent stays private. */
+    public Map<String, String> offerFields(int nights) {
+        Map<String, String> f = new LinkedHashMap<>();
+        f.put("offerId", propertyId);
+        f.put("name", propertyName);
+        f.put("city", city);
+        f.put("propertyType", type);
+        f.put("stars", Integer.toString(stars));
+        f.put("rating", num(rating));
+        f.put("distanceKm", num(distanceCenterKm));
+        f.put("breakfast", MessageFields.yesNo(breakfastIncluded));
+        f.put("freeCancellation", MessageFields.yesNo(freeCancellation));
+        f.put("nights", Integer.toString(nights));
+        f.put("nightlyPrice", MessageFields.money(nightlyPriceEur));
+        f.put("negotiable", MessageFields.yesNo(negotiationEnabled));
+        return f;
     }
 
     /** One-line summary, e.g. "Guesthouse City Inn 001, Prague, 4*, rating 7.1, 2.8 km from centre". */

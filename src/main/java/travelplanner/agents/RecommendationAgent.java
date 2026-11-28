@@ -7,10 +7,14 @@ import jade.domain.FIPAAgentManagement.DFAgentDescription;
 import jade.domain.FIPAAgentManagement.ServiceDescription;
 import jade.domain.FIPAException;
 import jade.lang.acl.ACLMessage;
+import travelplanner.model.MessageFields;
+
+import java.util.Map;
 
 /**
  * Placeholder recommender: picks the cheapest transport and the cheapest accommodation.
- * REQUEST content: one proposal per line, "agentName;type;price;description"
+ * REQUEST content: one proposal per line, "agent=name;" followed by the provider's PROPOSE fields
+ *                  (key=value, see MessageFields and ProviderAgent)
  * INFORM content:  "transportAgentName;accommodationAgentName"
  */
 public class RecommendationAgent extends Agent {
@@ -43,14 +47,15 @@ public class RecommendationAgent extends Agent {
                 String bestTransport = "", bestHotel = "";
                 double transportPrice = Double.MAX_VALUE, hotelPrice = Double.MAX_VALUE;
                 for (String line : msg.getContent().split("\n")) {
-                    String[] f = line.split(";"); // name;type;price;description
-                    double price = Double.parseDouble(f[2]);
-                    if (f[1].equals("transport") && price < transportPrice) {
+                    Map<String, String> f = MessageFields.read(line);
+                    String type = f.get("type");
+                    double price = MessageFields.number(f, "price");
+                    if ("transport".equals(type) && price < transportPrice) {
                         transportPrice = price;
-                        bestTransport = f[0];
-                    } else if (f[1].equals("accommodation") && price < hotelPrice) {
+                        bestTransport = f.get("agent");
+                    } else if ("accommodation".equals(type) && price < hotelPrice) {
                         hotelPrice = price;
-                        bestHotel = f[0];
+                        bestHotel = f.get("agent");
                     }
                 }
                 ACLMessage reply = msg.createReply();

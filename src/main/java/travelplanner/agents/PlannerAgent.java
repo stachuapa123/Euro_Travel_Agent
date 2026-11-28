@@ -8,6 +8,7 @@ import jade.domain.FIPAAgentManagement.DFAgentDescription;
 import jade.domain.FIPAAgentManagement.ServiceDescription;
 import jade.domain.FIPAException;
 import jade.lang.acl.ACLMessage;
+import travelplanner.model.MessageFields;
 import travelplanner.model.TripRequest;
 import travelplanner.model.TripRequestCsv;
 
@@ -118,9 +119,11 @@ public class PlannerAgent extends Agent {
             finish(msg.getConversationId(), ACLMessage.FAILURE, "No provider made an offer");
             return;
         }
+        // One proposal per line: the provider's name, then its PROPOSE fields
         StringBuilder content = new StringBuilder();
         for (ACLMessage p : job.proposals) {
-            content.append(p.getSender().getLocalName()).append(';').append(p.getContent()).append('\n');
+            content.append("agent=").append(p.getSender().getLocalName()).append(';')
+                    .append(p.getContent()).append('\n');
         }
         ACLMessage request = new ACLMessage(ACLMessage.REQUEST);
         request.addReceiver(recommender());
@@ -155,15 +158,16 @@ public class PlannerAgent extends Agent {
         if (job == null || --job.waitingFor > 0) {
             return;
         }
-        job.accepted.sort(Comparator.comparing(p -> p.getContent().startsWith("transport") ? 0 : 1));
+        job.accepted.sort(Comparator.comparing(p -> type(p).equals("transport") ? 0 : 1));
         StringBuilder plan = new StringBuilder("Selected plan:\n");
         double total = 0;
         for (ACLMessage p : job.accepted) {
-            String[] f = p.getContent().split(";"); // type;price;description
-            plan.append(String.format("  %-13s %-30s %8s EUR  (%s)%n", f[0], f[2], f[1], p.getSender().getLocalName()));
-            total += Double.parseDouble(f[1]);
+            Map<String, String> f = MessageFields.read(p.getContent());
+            plan.append(String.format("  %-13s %-30s %8s EUR  (%s)%n", f.get("type"), f.get("desc"), f.get("price"),
+                    p.getSender().getLocalName()));
+            total += MessageFields.number(f, "price");
         }
-        plan.append(String.format("  Total: %.2f EUR", total));
+        plan.append("  Total: ").append(MessageFields.money(total)).append(" EUR");
         finish(msg.getConversationId(), ACLMessage.INFORM, plan.toString());
     }
 
@@ -173,6 +177,11 @@ public class PlannerAgent extends Agent {
         reply.setPerformative(performative);
         reply.setContent(content);
         send(reply);
+    }
+
+    /** "transport" or "accommodation", from a provider's PROPOSE. */
+    private static String type(ACLMessage proposal) {
+        return MessageFields.read(proposal.getContent()).getOrDefault("type", "");
     }
 
     private AID recommender() {
