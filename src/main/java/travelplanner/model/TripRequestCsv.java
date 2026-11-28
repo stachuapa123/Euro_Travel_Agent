@@ -14,13 +14,19 @@ import java.util.Locale;
  * so the receiver can check the column order:
  *
  *   request_id,origin,destination,...
- *   R0001,Krakow,Warsaw,243.87,199.25,5,ANY,258,7.8,4.9,no
+ *   R0001,Krakow,Warsaw,243.87,199.25,5,ANY,258,7.8,4.9,no,LOW_COST
+ *
+ * The last column, priority, is optional when reading: rows without it (like the sample
+ * requests file) get Priority.BALANCED. Rows are always written with it.
  */
 public final class TripRequestCsv {
 
-    public static final String HEADER = "request_id,origin,destination,max_transport_eur,"
+    /** Header without the priority column, as used by europe_travel_user_requests_500.csv. */
+    public static final String HEADER_WITHOUT_PRIORITY = "request_id,origin,destination,max_transport_eur,"
             + "max_hotel_per_night_eur,nights,preferred_mode,max_transport_duration_min,"
             + "min_hotel_rating,max_center_distance_km,negotiation_enabled";
+
+    public static final String HEADER = HEADER_WITHOUT_PRIORITY + ",priority";
 
     /** Values for ACLMessage.setLanguage / setOntology, so receivers know how to read the content. */
     public static final String LANGUAGE = "csv";
@@ -45,7 +51,8 @@ public final class TripRequestCsv {
                 Integer.toString(r.maxTransportDurationMin()),
                 number(r.minHotelRating()),
                 number(r.maxCenterDistanceKm()),
-                r.negotiationEnabled() ? "yes" : "no");
+                r.negotiationEnabled() ? "yes" : "no",
+                r.priority().name());
     }
 
     /** Header + one row: the content of a trip-request ACL message. */
@@ -55,11 +62,14 @@ public final class TripRequestCsv {
 
     // ---- reading ---------------------------------------------------------------------------
 
+    /** Reads one data row; the priority column may be left out (then BALANCED). */
     public static TripRequest fromRow(String row) {
         String[] f = row.split(",", -1);
-        if (f.length != COLUMNS) {
-            throw new IllegalArgumentException("expected " + COLUMNS + " columns, got " + f.length + ": " + row);
+        if (f.length != COLUMNS && f.length != COLUMNS - 1) {
+            throw new IllegalArgumentException("expected " + COLUMNS + " columns (or " + (COLUMNS - 1)
+                    + " without priority), got " + f.length + ": " + row);
         }
+        Priority priority = f.length == COLUMNS ? Priority.parse(f[11]) : Priority.BALANCED;
         return new TripRequest(
                 f[0],
                 f[1],
@@ -71,7 +81,8 @@ public final class TripRequestCsv {
                 parseInt("max_transport_duration_min", f[7]),
                 parseDouble("min_hotel_rating", f[8]),
                 parseDouble("max_center_distance_km", f[9]),
-                parseYesNo("negotiation_enabled", f[10]));
+                parseYesNo("negotiation_enabled", f[10]),
+                priority);
     }
 
     /** Reads message content: an optional header line followed by exactly one data line. */
@@ -81,7 +92,7 @@ public final class TripRequestCsv {
         }
         List<String> lines = content.lines().map(String::trim).filter(l -> !l.isEmpty()).toList();
         if (!lines.isEmpty() && lines.get(0).startsWith("request_id")) {
-            if (!lines.get(0).equals(HEADER)) {
+            if (!isHeader(lines.get(0))) {
                 throw new IllegalArgumentException("unexpected CSV header: " + lines.get(0));
             }
             lines = lines.subList(1, lines.size());
@@ -100,7 +111,7 @@ public final class TripRequestCsv {
         while ((line = reader.readLine()) != null) {
             lineNo++;
             line = line.trim();
-            if (line.isEmpty() || line.startsWith("#") || line.startsWith("//") || line.equals(HEADER)) {
+            if (line.isEmpty() || line.startsWith("#") || line.startsWith("//") || isHeader(line)) {
                 continue;
             }
             try {
@@ -110,6 +121,10 @@ public final class TripRequestCsv {
             }
         }
         return requests;
+    }
+
+    private static boolean isHeader(String line) {
+        return line.equals(HEADER) || line.equals(HEADER_WITHOUT_PRIORITY);
     }
 
     // ---- field parsers (also used for typed console input) ---------------------------------

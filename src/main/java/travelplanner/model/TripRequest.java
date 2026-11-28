@@ -5,7 +5,7 @@ package travelplanner.model;
  *
  * request_id, origin, destination, max_transport_eur, max_hotel_per_night_eur, nights,
  * preferred_mode, max_transport_duration_min, min_hotel_rating, max_center_distance_km,
- * negotiation_enabled
+ * negotiation_enabled, priority
  *
  * Every value is checked when the object is created, so an invalid request cannot exist.
  */
@@ -20,7 +20,8 @@ public record TripRequest(
         int maxTransportDurationMin,
         double minHotelRating,
         double maxCenterDistanceKm,
-        boolean negotiationEnabled) {
+        boolean negotiationEnabled,
+        Priority priority) {
 
     public static final double MAX_RATING = 10.0;
 
@@ -40,6 +41,9 @@ public record TripRequest(
         checkPositive("max_transport_duration_min", maxTransportDurationMin);
         checkRating("min_hotel_rating", minHotelRating);
         checkPositive("max_center_distance_km", maxCenterDistanceKm);
+        if (priority == null) {
+            throw new IllegalArgumentException("priority is required");
+        }
     }
 
     /** Readable multi-line description for the console or a GUI. */
@@ -50,7 +54,8 @@ public record TripRequest(
                         + " min, mode " + preferredMode,
                 "  Accommodation: max " + num(maxHotelPerNightEur) + " EUR/night, rating >= " + num(minHotelRating)
                         + ", <= " + num(maxCenterDistanceKm) + " km from centre",
-                "  Negotiation:   " + (negotiationEnabled ? "yes" : "no"));
+                "  Negotiation:   " + (negotiationEnabled ? "yes" : "no"),
+                "  Priority:      " + priority);
     }
 
     private static String num(double v) {

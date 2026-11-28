@@ -1,5 +1,6 @@
 package travelplanner.ui;
 
+import travelplanner.model.Priority;
 import travelplanner.model.TransportMode;
 import travelplanner.model.TripRequest;
 import travelplanner.model.TripRequestCsv;
@@ -134,9 +135,11 @@ public class ConsoleUserInterface implements UserInterface {
                 s -> positive("max_center_distance_km", s));
         boolean negotiation = ask("negotiation_enabled", "yes/no, Enter = yes",
                 s -> s.isBlank() || TripRequestCsv.parseYesNo("negotiation_enabled", s));
+        Priority priority = ask("priority", "LOW_COST/FAST/COMFORT/BALANCED, Enter = BALANCED",
+                s -> s.isBlank() ? Priority.BALANCED : Priority.parse(s));
 
         TripRequest request = new TripRequest(id, origin, destination, maxTransport, maxHotel, nights,
-                mode, maxDurationMin, minRating, maxDistance, negotiation);
+                mode, maxDurationMin, minRating, maxDistance, negotiation, priority);
 
         print("");
         print(request.describe());
@@ -149,7 +152,7 @@ public class ConsoleUserInterface implements UserInterface {
     }
 
     private void pasteCsvLine() {
-        print("Paste one line in this format:");
+        print("Paste one line in this format (priority may be left out, then BALANCED):");
         print(TripRequestCsv.HEADER);
         String line = prompt("> ");
         if (line.isBlank()) {
@@ -172,8 +175,8 @@ public class ConsoleUserInterface implements UserInterface {
         }
         for (int i = 0; i < list.size(); i++) {
             TripRequest r = list.get(i);
-            print(String.format("%2d) %s  %s -> %s, %d night(s), %s", i + 1, r.requestId(),
-                    r.origin(), r.destination(), r.nights(), r.preferredMode()));
+            print(String.format("%2d) %s  %s -> %s, %d night(s), %s, %s", i + 1, r.requestId(),
+                    r.origin(), r.destination(), r.nights(), r.preferredMode(), r.priority()));
         }
         print(" a) Send all");
         String choice = prompt("Choose: ").trim();
