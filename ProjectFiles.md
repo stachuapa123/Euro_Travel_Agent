@@ -17,14 +17,21 @@ What each file in the project does, and how crucial it is.
 | `model/TripRequest.java` | The trip request data + validation | **9** |
 | `config.properties` | Platform settings and agent list | **9** |
 | `agents/PlannerAgent.java` | Coordinates CFP, recommendation, booking | **9** |
+| `agents/ProviderAgent.java` | Shared seller side: DF, PROPOSE/REFUSE, INFORM/FAILURE | **9** |
+| `agents/TransportAgent.java` | Offers connections from the transport data | **8** |
+| `agents/AccommodationAgent.java` | Offers stays from the accommodation data | **8** |
 | `agents/UserAgent.java` | Represents the traveller | **8** |
 | `model/TripRequestCsv.java` | CSV message format | **8** |
+| `model/TransportOption.java` | One row of the transport data | **7** |
+| `model/AccommodationOffer.java` | One row of the accommodation data | **7** |
+| `model/ProviderCsv.java` | Loads the provider datasets | **7** |
+| `data/europe_travel_*.csv` | Transport, accommodation and request datasets | **8** |
 | `README.md` | Build/run instructions (required for release) | **7** |
 | `ui/ConsoleUserInterface.java` | Command-line menu | **7** |
 | `agents/RecommendationAgent.java` | Picks the best offers (placeholder) | **6** |
 | `model/TransportMode.java` | Allowed `preferred_mode` values | **6** |
 | `ui/UserInterface.java` | Contract between agent and UI | **5** |
-| `agents/DummyProviderAgent.java` | Fake transport/hotel providers | **4** |
+| `agents/DummyProviderAgent.java` | Fixed-offer test provider (not in the default config) | **2** |
 | `data/requests.csv` | Sample requests | **3** |
 | `.gitignore` | Keeps build output out of Git | **3** |
 
@@ -79,10 +86,30 @@ Registers in the DF as `recommendation`. It receives all proposals from the Plan
 
 **Why 6:** the flow needs it, but the logic is temporary. The real version (weighted score of price, time and comfort based on the user's priority, with a ranked list) is one of the course's required algorithms, so the *future* version is around 9.
 
-### `DummyProviderAgent.java`: 4/10
-Fake Transport/Accommodation agent. It registers in the DF under the type given in the config, always proposes the same price and description, and always confirms when accepted. All 6 providers in the config use this one class.
+### `ProviderAgent.java`: 9/10
+Abstract base of the Transport and Accommodation agents. It registers in the DF under `transport` or `accommodation` and runs the seller side of the protocol (conversation-id = `request_id`):
+- CFP with the trip request CSV: PROPOSE `type;totalPriceEur;description` when something matches, otherwise REFUSE with the reason (also when the CFP can't be read, so the Planner's answer count always adds up)
+- ACCEPT_PROPOSAL: INFORM `Booking confirmed: ...`, or FAILURE when no offer is open for that request
+- REJECT_PROPOSAL: drops the open offer, no reply
 
-**Why 4:** needed right now to test the Planner and User agents, but it will be replaced by the real `TransportAgent` and `AccommodationAgent`, possibly sharing a `ProviderAgent` base class.
+The config values in parentheses are filters (operators or property types); none means the whole dataset. The description never contains `;` or line breaks because the Planner and Recommender split on them.
+
+**Why 9:** all six providers run on it. Negotiation (Boulware, linear and Conceder strategies, hidden minimum prices, round limits) will be added here.
+
+### `TransportAgent.java`: 8/10
+Loads `europe_travel_transport.csv`, keeps the connections of its operators, and proposes the cheapest one for the requested leg (origin to destination) that fits the preferred mode, `max_transport_duration_min` and `max_transport_eur`. The config runs three instances: rail operators, airline operators, and a mixed group.
+
+**Why 8:** one of the required agent roles.
+
+### `AccommodationAgent.java`: 8/10
+Loads `europe_travel_accommodation.csv`, keeps the property types it was given, and proposes the cheapest stay in the destination that meets `min_hotel_rating`, `max_center_distance_km` and `max_hotel_per_night_eur`. The price is the total for all nights. The config runs three instances: hotels, hostels and guesthouses, apartments.
+
+**Why 8:** one of the required agent roles.
+
+### `DummyProviderAgent.java`: 2/10
+Fixed-offer Transport/Accommodation agent: always proposes the price and description given in the config and always confirms. No longer in the default config; kept for quick tests.
+
+**Why 2:** replaced by `TransportAgent` and `AccommodationAgent`.
 
 ---
 
@@ -102,9 +129,19 @@ Converts a `TripRequest` to and from CSV:
 **Why 8:** it defines the message format between agents. Kept separate from `TripRequest` so the format can change (e.g. to JSON) without touching the data class. It could be merged into `TripRequest` if you prefer fewer files.
 
 ### `TransportMode.java`: 6/10
-Enum of allowed `preferred_mode` values: `ANY`, `TRAIN`, `PLANE`. It catches typos when a request is created.
+Enum of allowed `preferred_mode` values: `ANY`, `TRAIN`, `AIR` (the same names as the `mode` column in the transport data). It catches typos when a request is created.
 
 **Why 6:** small, but `TripRequest` depends on it (the project doesn't compile without it). Update it if your transport data uses different names.
+
+### `TransportOption.java`, `AccommodationOffer.java`: 7/10
+One row of the transport and accommodation datasets, with every CSV column as a typed field. `fromCsvRow` parses a line and `describe()` gives the one-line text used in PROPOSE messages. `AccommodationOffer` also keeps `negotiation_enabled` and `max_discount_percent` for the negotiation step.
+
+**Why 7:** the providers' data representation.
+
+### `ProviderCsv.java`: 7/10
+Loads a dataset from the classpath (`/data/...`), checks its header and parses each line with the given row parser. Errors report the file and line number.
+
+**Why 7:** without it the providers have no data.
 
 ---
 

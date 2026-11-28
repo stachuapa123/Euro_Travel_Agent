@@ -5,7 +5,7 @@ import java.util.Locale;
 
 /** Means of transport the traveller prefers. ANY lets the providers choose. */
 public enum TransportMode {
-    ANY, TRAIN, PLANE;
+    ANY, TRAIN, AIR;
 
     /** Case-insensitive parse with a readable error message. */
     public static TransportMode parse(String text) {
