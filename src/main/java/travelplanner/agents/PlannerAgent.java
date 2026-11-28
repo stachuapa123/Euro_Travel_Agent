@@ -9,6 +9,7 @@ import jade.domain.FIPAAgentManagement.ServiceDescription;
 import jade.domain.FIPAException;
 import jade.lang.acl.ACLMessage;
 import travelplanner.model.MessageFields;
+import travelplanner.model.TripPart;
 import travelplanner.model.TripRequest;
 import travelplanner.model.TripRequestCsv;
 
@@ -19,11 +20,17 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Simple Planner. For each trip request (conversation-id = request_id):
+ * Simple Planner. Each trip request is a round trip of three parts (see TripPart): the outbound
+ * trip, the return trip and the stay. Every part has its own conversation-id, request_id + "/" + part
+ * (e.g. R0001/out, R0001/ret, R0001/stay), so a transport provider keeps one offer per leg.
+ *
  *   User --REQUEST--> Planner --AGREE--> User
- *   Planner --CFP--> all transport + accommodation providers found in the DF
+ *   Planner --CFP(trip)--> transport providers found in the DF                   (R0001/out)
+ *   Planner --CFP(trip, origin and destination swapped)--> transport providers   (R0001/ret)
+ *   Planner --CFP(trip)--> accommodation providers found in the DF               (R0001/stay)
  *   providers --PROPOSE/REFUSE--> Planner
- *   Planner --REQUEST(proposals)--> Recommender --INFORM(chosen)--> Planner
+ *   a part got no PROPOSE: Planner --REJECT_PROPOSAL--> all proposers, --FAILURE--> User
+ *   Planner --REQUEST(proposals)--> Recommender --INFORM(chosen per part)--> Planner
  *   Planner --ACCEPT_PROPOSAL--> chosen, --REJECT_PROPOSAL--> others
  *   chosen --INFORM--> Planner --INFORM(final plan)--> User
  * No negotiation or timeouts yet.
@@ -33,11 +40,13 @@ public class PlannerAgent extends Agent {
     /** Progress of one trip request. */
     private static class Job {
         ACLMessage userRequest;
+        TripRequest trip;
         int waitingFor;                                  // answers still expected
         List<ACLMessage> proposals = new ArrayList<>();
         List<ACLMessage> accepted = new ArrayList<>();
     }
 
+    /** Jobs by request_id. */
     private final Map<String, Job> jobs = new HashMap<>();
 
     @Override
@@ -54,10 +63,15 @@ public class PlannerAgent extends Agent {
                     case ACLMessage.REQUEST -> startJob(msg);
                     case ACLMessage.PROPOSE, ACLMessage.REFUSE -> onProviderAnswer(msg);
                     case ACLMessage.INFORM -> {
-                        if (msg.getSender().getLocalName().equals(recommender().getLocalName())) {
+                        if (fromRecommender(msg)) {
                             onRecommendation(msg);
                         } else {
                             onConfirmation(msg);
+                        }
+                    }
+                    case ACLMessage.FAILURE -> {
+                        if (fromRecommender(msg)) {
+                            onRecommendationFailure(msg);
                         }
                     }
                     default -> { }
@@ -66,7 +80,7 @@ public class PlannerAgent extends Agent {
         });
     }
 
-    // 1. User request -> CFP to every provider
+    // 1. User request -> CFP for each part to the providers of that part
     private void startJob(ACLMessage msg) {
         ACLMessage userReply = msg.createReply();
         TripRequest trip;
@@ -78,34 +92,44 @@ public class PlannerAgent extends Agent {
             send(userReply);
             return;
         }
-        List<AID> providers = new ArrayList<>(find("transport"));
-        providers.addAll(find("accommodation"));
-        if (providers.isEmpty()) {
+        List<AID> transport = find("transport");
+        List<AID> accommodation = find("accommodation");
+        if (transport.isEmpty() || accommodation.isEmpty()) {
             userReply.setPerformative(ACLMessage.FAILURE);
-            userReply.setContent("No providers registered in the DF");
+            userReply.setContent("A round trip needs transport and accommodation providers, found "
+                    + transport.size() + " transport and " + accommodation.size() + " accommodation in the DF");
             send(userReply);
             return;
         }
 
-        ACLMessage cfp = new ACLMessage(ACLMessage.CFP);
-        providers.forEach(cfp::addReceiver);
-        cfp.setConversationId(trip.requestId());
-        cfp.setContent(msg.getContent());
-        send(cfp);
+        sendCfp(transport, trip, TripPart.OUTBOUND, TripRequestCsv.toMessageContent(trip));
+        sendCfp(transport, trip, TripPart.RETURN, TripRequestCsv.toMessageContent(trip.returnLeg()));
+        sendCfp(accommodation, trip, TripPart.STAY, TripRequestCsv.toMessageContent(trip));
 
         Job job = new Job();
         job.userRequest = msg;
-        job.waitingFor = providers.size();
+        job.trip = trip;
+        job.waitingFor = 2 * transport.size() + accommodation.size();
         jobs.put(trip.requestId(), job);
 
         userReply.setPerformative(ACLMessage.AGREE);
-        userReply.setContent("sent CFP to " + providers.size() + " providers");
+        userReply.setContent("sent CFP to " + transport.size() + " transport providers (outbound and return) and "
+                + accommodation.size() + " accommodation providers");
         send(userReply);
     }
 
-    // 2. Collect proposals; when all have answered, ask the recommender
+    private void sendCfp(List<AID> providers, TripRequest trip, TripPart part, String content) {
+        ACLMessage cfp = new ACLMessage(ACLMessage.CFP);
+        providers.forEach(cfp::addReceiver);
+        cfp.setConversationId(trip.requestId() + "/" + part.key());
+        cfp.setContent(content);
+        send(cfp);
+    }
+
+    // 2. Collect proposals; when all have answered and every part has an offer, ask the recommender
     private void onProviderAnswer(ACLMessage msg) {
-        Job job = jobs.get(msg.getConversationId());
+        String requestId = requestIdOf(msg);
+        Job job = jobs.get(requestId);
         if (job == null) {
             return;
         }
@@ -115,33 +139,41 @@ public class PlannerAgent extends Agent {
         if (--job.waitingFor > 0) {
             return;
         }
-        if (job.proposals.isEmpty()) {
-            finish(msg.getConversationId(), ACLMessage.FAILURE, "No provider made an offer");
+        List<String> missing = new ArrayList<>();
+        for (TripPart part : TripPart.values()) {
+            if (job.proposals.stream().noneMatch(p -> partOf(p) == part)) {
+                missing.add(describe(part, job.trip));
+            }
+        }
+        if (!missing.isEmpty()) {
+            rejectAll(job.proposals);
+            finish(requestId, ACLMessage.FAILURE, "No offer for: " + String.join(", ", missing));
             return;
         }
-        // One proposal per line: the provider's name, then its PROPOSE fields
+        // One proposal per line: the provider's name and the part, then its PROPOSE fields
         StringBuilder content = new StringBuilder();
         for (ACLMessage p : job.proposals) {
-            content.append("agent=").append(p.getSender().getLocalName()).append(';')
+            content.append("agent=").append(p.getSender().getLocalName())
+                    .append(";part=").append(partOf(p).key()).append(';')
                     .append(p.getContent()).append('\n');
         }
         ACLMessage request = new ACLMessage(ACLMessage.REQUEST);
         request.addReceiver(recommender());
-        request.setConversationId(msg.getConversationId());
+        request.setConversationId(requestId);
         request.setContent(content.toString().trim());
         send(request);
     }
 
-    // 3. Accept the recommended offers, reject the rest
+    // 3. Accept the recommended offer of each part, reject the rest
     private void onRecommendation(ACLMessage msg) {
         Job job = jobs.get(msg.getConversationId());
         if (job == null) {
             return;
         }
-        List<String> chosen = List.of(msg.getContent().split(";"));
+        Map<String, String> chosen = MessageFields.read(msg.getContent()); // part key -> provider name
         for (ACLMessage p : job.proposals) {
             ACLMessage reply = p.createReply();
-            if (chosen.contains(p.getSender().getLocalName())) {
+            if (p.getSender().getLocalName().equals(chosen.get(partOf(p).key()))) {
                 reply.setPerformative(ACLMessage.ACCEPT_PROPOSAL);
                 job.accepted.add(p);
             } else {
@@ -152,23 +184,33 @@ public class PlannerAgent extends Agent {
         job.waitingFor = job.accepted.size();
     }
 
+    private void onRecommendationFailure(ACLMessage msg) {
+        Job job = jobs.get(msg.getConversationId());
+        if (job == null) {
+            return;
+        }
+        rejectAll(job.proposals);
+        finish(msg.getConversationId(), ACLMessage.FAILURE, "No plan recommended: " + msg.getContent());
+    }
+
     // 4. When every accepted provider confirmed, send the plan to the user
     private void onConfirmation(ACLMessage msg) {
-        Job job = jobs.get(msg.getConversationId());
+        String requestId = requestIdOf(msg);
+        Job job = jobs.get(requestId);
         if (job == null || --job.waitingFor > 0) {
             return;
         }
-        job.accepted.sort(Comparator.comparing(p -> type(p).equals("transport") ? 0 : 1));
+        job.accepted.sort(Comparator.comparing(PlannerAgent::partOf));
         StringBuilder plan = new StringBuilder("Selected plan:\n");
         double total = 0;
         for (ACLMessage p : job.accepted) {
             Map<String, String> f = MessageFields.read(p.getContent());
-            plan.append(String.format("  %-13s %-30s %8s EUR  (%s)%n", f.get("type"), f.get("desc"), f.get("price"),
+            plan.append(String.format("  %-9s %-30s %8s EUR  (%s)%n", partOf(p).label(), f.get("desc"), f.get("price"),
                     p.getSender().getLocalName()));
             total += MessageFields.number(f, "price");
         }
         plan.append("  Total: ").append(MessageFields.money(total)).append(" EUR");
-        finish(msg.getConversationId(), ACLMessage.INFORM, plan.toString());
+        finish(requestId, ACLMessage.INFORM, plan.toString());
     }
 
     private void finish(String requestId, int performative, String content) {
@@ -179,9 +221,38 @@ public class PlannerAgent extends Agent {
         send(reply);
     }
 
-    /** "transport" or "accommodation", from a provider's PROPOSE. */
-    private static String type(ACLMessage proposal) {
-        return MessageFields.read(proposal.getContent()).getOrDefault("type", "");
+    /** Releases the providers' open offers. */
+    private void rejectAll(List<ACLMessage> proposals) {
+        for (ACLMessage p : proposals) {
+            ACLMessage reply = p.createReply();
+            reply.setPerformative(ACLMessage.REJECT_PROPOSAL);
+            send(reply);
+        }
+    }
+
+    /** "R0001" from a provider message with conversation-id "R0001/out". */
+    private static String requestIdOf(ACLMessage msg) {
+        String id = msg.getConversationId();
+        int slash = id == null ? -1 : id.lastIndexOf('/');
+        return slash < 0 ? id : id.substring(0, slash);
+    }
+
+    /** The trip part of a provider message, from its conversation-id. */
+    private static TripPart partOf(ACLMessage msg) {
+        String id = msg.getConversationId();
+        return TripPart.fromKey(id.substring(id.lastIndexOf('/') + 1));
+    }
+
+    private static String describe(TripPart part, TripRequest trip) {
+        return switch (part) {
+            case OUTBOUND -> "outbound trip " + trip.origin() + "-" + trip.destination();
+            case RETURN -> "return trip " + trip.destination() + "-" + trip.origin();
+            case STAY -> "stay in " + trip.destination();
+        };
+    }
+
+    private boolean fromRecommender(ACLMessage msg) {
+        return msg.getSender().getLocalName().equals(recommender().getLocalName());
     }
 
     private AID recommender() {

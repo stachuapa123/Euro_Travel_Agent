@@ -46,6 +46,13 @@ public record TripRequest(
         }
     }
 
+    /** The same request for the way back: origin and destination swapped, all limits unchanged. */
+    public TripRequest returnLeg() {
+        return new TripRequest(requestId, destination, origin, maxTransportEur, maxHotelPerNightEur, nights,
+                preferredMode, maxTransportDurationMin, minHotelRating, maxCenterDistanceKm, negotiationEnabled,
+                priority);
+    }
+
     /** Readable multi-line description for the console or a GUI. */
     public String describe() {
         return String.join(System.lineSeparator(),
