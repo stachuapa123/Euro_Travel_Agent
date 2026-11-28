@@ -16,19 +16,22 @@ What each file in the project does, and how crucial it is.
 | `Launcher.java` | Starts JADE and all agents | **10** |
 | `model/TripRequest.java` | The trip request data + validation | **9** |
 | `config.properties` | Platform settings and agent list | **9** |
-| `agents/PlannerAgent.java` | Coordinates CFP, recommendation, booking | **9** |
+| `agents/PlannerAgent.java` | Coordinates round-trip CFPs, recommendation, booking | **9** |
 | `agents/ProviderAgent.java` | Shared seller side: DF, PROPOSE/REFUSE, INFORM/FAILURE | **9** |
 | `agents/TransportAgent.java` | Offers connections from the transport data | **8** |
 | `agents/AccommodationAgent.java` | Offers stays from the accommodation data | **8** |
 | `agents/UserAgent.java` | Represents the traveller | **8** |
 | `model/TripRequestCsv.java` | CSV message format | **8** |
+| `model/MessageFields.java` | key=value message format (offers, choices) | **8** |
+| `model/TripPart.java` | The three parts of a round trip | **7** |
+| `model/Priority.java` | Allowed `priority` values | **6** |
 | `model/TransportOption.java` | One row of the transport data | **7** |
 | `model/AccommodationOffer.java` | One row of the accommodation data | **7** |
 | `model/ProviderCsv.java` | Loads the provider datasets | **7** |
 | `data/europe_travel_*.csv` | Transport, accommodation and request datasets | **8** |
 | `README.md` | Build/run instructions (required for release) | **7** |
 | `ui/ConsoleUserInterface.java` | Command-line menu | **7** |
-| `agents/RecommendationAgent.java` | Picks the best offers (placeholder) | **6** |
+| `agents/RecommendationAgent.java` | Picks the best offer per trip part (placeholder) | **6** |
 | `model/TransportMode.java` | Allowed `preferred_mode` values | **6** |
 | `ui/UserInterface.java` | Contract between agent and UI | **5** |
 | `agents/DummyProviderAgent.java` | Fixed-offer test provider (not in the default config) | **2** |
@@ -65,13 +68,13 @@ All settings in one place:
 ## Agents (`agents/`)
 
 ### `PlannerAgent.java`: 9/10
-The coordinator and buyer. For each trip request (keyed by `request_id`) it:
+The coordinator and buyer. Each trip request (keyed by `request_id`) is a round trip of three parts: outbound trip, return trip and stay. Each part has its own conversation-id, `request_id/part` (e.g. `R0001/out`, `R0001/ret`, `R0001/stay`). For each request it:
 1. parses the CSV request and replies AGREE to the user
-2. searches the DF for `transport` and `accommodation` providers and sends them a CFP
-3. collects PROPOSE/REFUSE answers
+2. searches the DF for `transport` and `accommodation` providers and sends the CFPs: the trip to the transport providers (outbound), the trip with origin and destination swapped to the transport providers (return), and the trip to the accommodation providers (stay)
+3. collects PROPOSE/REFUSE answers; if a part got no offer at all, it rejects the offers it has and replies FAILURE to the user, naming the missing part(s)
 4. sends the proposals to the Recommendation agent
-5. sends ACCEPT_PROPOSAL to the chosen offers and REJECT_PROPOSAL to the rest
-6. waits for the INFORM confirmations, then sends the final plan to the user
+5. sends ACCEPT_PROPOSAL to the chosen offer of each part and REJECT_PROPOSAL to the rest
+6. waits for the INFORM confirmations, then sends the final plan (outbound, return, stay, total) to the user
 
 **Why 9:** it's the centre of the system and covers DF discovery and the CFP protocol (checkpoint 2). Still missing: negotiation and timeouts.
 
@@ -81,22 +84,25 @@ Represents the traveller. It gets requests from the UI, sends each to the Planne
 **Why 8:** it's the entry point for every request and one of the required agent roles.
 
 ### `RecommendationAgent.java`: 6/10
-Registers in the DF as `recommendation`. It receives all proposals from the Planner and replies with the chosen transport and accommodation. **Placeholder:** it currently picks the cheapest of each type.
+Registers in the DF as `recommendation`. It receives all proposals from the Planner (one per line: `agent=...;part=...;` plus the provider's PROPOSE fields) and replies INFORM with the chosen provider per part, e.g. `out=transport1;ret=transport2;stay=hotel1`, or FAILURE when a part has no offer. **Placeholder:** it currently picks the cheapest offer of each part.
 
 **Why 6:** the flow needs it, but the logic is temporary. The real version (weighted score of price, time and comfort based on the user's priority, with a ranked list) is one of the course's required algorithms, so the *future* version is around 9.
 
 ### `ProviderAgent.java`: 9/10
-Abstract base of the Transport and Accommodation agents. It registers in the DF under `transport` or `accommodation` and runs the seller side of the protocol (conversation-id = `request_id`):
-- CFP with the trip request CSV: PROPOSE `type;totalPriceEur;description` when something matches, otherwise REFUSE with the reason (also when the CFP can't be read, so the Planner's answer count always adds up)
-- ACCEPT_PROPOSAL: INFORM `Booking confirmed: ...`, or FAILURE when no offer is open for that request
+Abstract base of the Transport and Accommodation agents. It registers in the DF under `transport` or `accommodation` and runs the seller side of the protocol. It keeps one open offer per conversation-id, so a transport provider can hold an outbound and a return offer for the same request:
+- CFP with the trip request CSV: PROPOSE with the offer's fields when something matches, otherwise REFUSE with the reason (also when the CFP can't be read, so the Planner's answer count always adds up)
+- ACCEPT_PROPOSAL: INFORM `Booking confirmed: ...`, or FAILURE when no offer is open for that conversation
 - REJECT_PROPOSAL: drops the open offer, no reply
 
-The config values in parentheses are filters (operators or property types); none means the whole dataset. The description never contains `;` or line breaks because the Planner and Recommender split on them.
+PROPOSE content is `key=value` pairs (see `MessageFields`): `type`, `price` (total EUR), the facts of the offer, and `desc` (one-line text) last, e.g.
+`type=transport;price=72.84;offerId=T0123;mode=TRAIN;provider=DanubeExpress;from=Krakow;to=Warsaw;departure=05:05;arrival=07:53;durationMin=168;transfers=0;comfort=3.8;refundable=no;desc=...`
+
+The config values in parentheses are filters (operators or property types); none means the whole dataset.
 
 **Why 9:** all six providers run on it. Negotiation (Boulware, linear and Conceder strategies, hidden minimum prices, round limits) will be added here.
 
 ### `TransportAgent.java`: 8/10
-Loads `europe_travel_transport.csv`, keeps the connections of its operators, and proposes the cheapest one for the requested leg (origin to destination) that fits the preferred mode, `max_transport_duration_min` and `max_transport_eur`. The config runs three instances: rail operators, airline operators, and a mixed group.
+Loads `europe_travel_transport.csv`, keeps the connections of its operators, and proposes the cheapest one for the requested leg (origin to destination; for the return trip the Planner sends the request with the two swapped) that fits the preferred mode, `max_transport_duration_min` and `max_transport_eur`. The config runs three instances: rail operators, airline operators, and a mixed group.
 
 **Why 8:** one of the required agent roles.
 
@@ -115,7 +121,7 @@ Fixed-offer Transport/Accommodation agent: always proposes the price and descrip
 ## Data model (`model/`)
 
 ### `TripRequest.java`: 9/10
-One trip request with all 11 fields (origin, destination, budgets, nights, mode, max duration in minutes, rating, distance, negotiation). The constructor checks every value, so an invalid request can't exist. `describe()` gives a readable summary.
+One trip request with all 12 fields (origin, destination, budgets, nights, mode, max duration in minutes, rating, distance, negotiation, priority). The constructor checks every value, so an invalid request can't exist. `describe()` gives a readable summary, and `returnLeg()` gives the same request with origin and destination swapped, for the return trip.
 
 **Why 9:** every agent that handles a request uses it. Without it, nothing compiles.
 
@@ -125,6 +131,8 @@ Converts a `TripRequest` to and from CSV:
 - reading `europe_travel_user_requests_500.csv`
 - field parsers for typed input (accepts `243,87` as well as `243.87`)
 
+The last column, `priority`, is optional when reading: rows without it (like the sample file) get `BALANCED`. Rows are always written with it.
+
 **Why 8:** it defines the message format between agents. Kept separate from `TripRequest` so the format can change (e.g. to JSON) without touching the data class. It could be merged into `TripRequest` if you prefer fewer files.
 
 ### `TransportMode.java`: 6/10
@@ -132,8 +140,23 @@ Enum of allowed `preferred_mode` values: `ANY`, `TRAIN`, `AIR` (the same names a
 
 **Why 6:** small, but `TripRequest` depends on it (the project doesn't compile without it). Update it if your transport data uses different names.
 
+### `Priority.java`: 6/10
+Enum of allowed `priority` values: `LOW_COST`, `FAST`, `COMFORT`, `BALANCED`. The Recommendation agent will turn it into weights for price, travel time and comfort. `BALANCED` is the default when a request doesn't say.
+
+**Why 6:** small, but the recommendation algorithm depends on it.
+
+### `TripPart.java`: 7/10
+Enum of the three parts of a round trip: `OUTBOUND` (`out`), `RETURN` (`ret`), `STAY` (`stay`). The short keys are used in conversation-ids and in the Recommender's answer.
+
+**Why 7:** the Planner and the Recommender use it to keep the three parts apart.
+
+### `MessageFields.java`: 8/10
+Reads and writes message content as `key=value` pairs separated by `;` (offers, the Recommender's choice). Fields are read by name, so new fields can be added without breaking the receivers. Also formats money and numbers with a dot.
+
+**Why 8:** it defines the offer format shared by the providers, the Planner and the Recommender.
+
 ### `TransportOption.java`, `AccommodationOffer.java`: 7/10
-One row of the transport and accommodation datasets, with every CSV column as a typed field. `fromCsvRow` parses a line and `describe()` gives the one-line text used in PROPOSE messages. `AccommodationOffer` also keeps `negotiation_enabled` and `max_discount_percent` for the negotiation step.
+One row of the transport and accommodation datasets, with every CSV column as a typed field. `fromCsvRow` parses a line, `describe()` gives the one-line text and `offerFields()` the facts sent in PROPOSE messages (duration, changes, comfort; stars, rating, distance, breakfast, ...). `AccommodationOffer` also keeps `negotiation_enabled` and `max_discount_percent` for the negotiation step; `max_discount_percent` is not sent, because it is the provider's private limit.
 
 **Why 7:** the providers' data representation.
 
@@ -148,8 +171,8 @@ Loads a dataset from the classpath (`/data/...`), checks its header and parses e
 
 ### `ConsoleUserInterface.java`: 7/10
 The command-line menu:
-1. type a request field by field (the transport time is asked in **hours** and stored in minutes)
-2. paste a CSV line
+1. type a request field by field (the transport time is asked in **hours** and stored in minutes; Enter on priority means `BALANCED`)
+2. paste a CSV line (the priority column may be left out)
 3. send a sample request, or all of them
 
 It runs on its own thread, so the agent can keep receiving messages, and it waits for each reply before showing the menu again.

@@ -35,14 +35,17 @@ java -jar target/travel-planner.jar path/to/my-config.properties
 
 The first build downloads JADE and the Maven plugins, so it takes a minute.
 
-Expected output, at the end of the JADE startup log:
+Expected output: after the JADE startup log the console menu appears. Choose `3` and then `1` to send the first sample request; the providers' offers and the selected round trip follow:
 
 ```
-[planner] ready
-[user] ready
-[user] sent REQUEST: origin=Gdansk;destination=Krakow;...
-[planner] REQUEST from user: origin=Gdansk;destination=Krakow;...
-[user] INFORM from planner: Trip request accepted for planning
+  [R0001] Planner agreed: sent CFP to 3 transport providers (outbound and return) and 3 accommodation providers
+[transport1] PROPOSE R0001: 72.84 EUR TRAIN DanubeExpress Krakow-Warsaw 05:05-07:53 2h 48min 0 changes
+...
+Selected plan:
+  outbound  TRAIN DanubeExpress Krakow-Warsaw 05:05-07:53 2h 48min 0 changes    72.84 EUR  (transport1)
+  return    AIR AtlanticDemo Warsaw-Krakow 09:18-11:16 1h 58min 0 changes   123.86 EUR  (transport2)
+  stay      Hotel Canal Stay 615, Warsaw, 4*, rating 8.6, 4.8 km from centre, breakfast, 5 night(s) x 41.58 EUR   207.90 EUR  (hotel1)
+  Total: 404.60 EUR
 ```
 
 Stop it with `Ctrl+C`. Set `jade.gui=true` in `config.properties` to open the JADE management GUI (useful for the Sniffer and for viewing the DF).
