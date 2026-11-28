@@ -32,7 +32,6 @@ What each file in the project does, and how crucial it is.
 | `model/TransportMode.java` | Allowed `preferred_mode` values | **6** |
 | `ui/UserInterface.java` | Contract between agent and UI | **5** |
 | `agents/DummyProviderAgent.java` | Fixed-offer test provider (not in the default config) | **2** |
-| `data/requests.csv` | Sample requests | **3** |
 | `.gitignore` | Keeps build output out of Git | **3** |
 
 All Java paths are under `src/main/java/travelplanner/`; resources are under `src/main/resources/`.
@@ -123,7 +122,7 @@ One trip request with all 11 fields (origin, destination, budgets, nights, mode,
 ### `TripRequestCsv.java`: 8/10
 Converts a `TripRequest` to and from CSV:
 - the message content (header + one row) the User sends and the Planner reads
-- reading `requests.csv`
+- reading `europe_travel_user_requests_500.csv`
 - field parsers for typed input (accepts `243,87` as well as `243.87`)
 
 **Why 8:** it defines the message format between agents. Kept separate from `TripRequest` so the format can change (e.g. to JSON) without touching the data class. It could be merged into `TripRequest` if you prefer fewer files.
@@ -171,8 +170,8 @@ Requirements, build and run commands, IntelliJ usage, Maven installation, projec
 
 **Why 7:** not needed to run anything, but the final release **must** include build and run instructions the teacher can reproduce.
 
-### `src/main/resources/data/requests.csv`: 3/10
-The 7 sample trip requests, used by menu option 3 (pick one, or send all).
+### `src/main/resources/data/europe_travel_user_requests_500.csv`: 3/10
+500 sample trip requests, used by menu option 3 (pick one by number, or send all).
 
 **Why 3:** handy for testing and the demo. Nothing breaks without it, but menu option 3 then finds no samples.
 

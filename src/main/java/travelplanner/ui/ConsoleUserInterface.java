@@ -21,7 +21,7 @@ import java.util.function.Function;
  */
 public class ConsoleUserInterface implements UserInterface {
 
-    private static final String SAMPLES_RESOURCE = "/data/requests.csv";
+    private static final String SAMPLES_RESOURCE = "/data/europe_travel_user_requests_500.csv";
 
     private final int replyTimeoutSec;
     private final BufferedReader in = new BufferedReader(new InputStreamReader(System.in));
