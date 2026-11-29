@@ -31,7 +31,8 @@ What each file in the project does, and how crucial it is.
 | `data/europe_travel_*.csv` | Transport, accommodation and request datasets | **8** |
 | `README.md` | Build/run instructions (required for release) | **7** |
 | `ui/ConsoleUserInterface.java` | Command-line menu | **7** |
-| `agents/RecommendationAgent.java` | Picks the best offer per trip part (placeholder) | **6** |
+| `agents/RecommendationAgent.java` | Ranks round-trip plans by the user's priority | **9** |
+| `recommendation/*.java` | Plan scoring: weights, plans, scorer | **9** |
 | `model/TransportMode.java` | Allowed `preferred_mode` values | **6** |
 | `ui/UserInterface.java` | Contract between agent and UI | **5** |
 | `agents/DummyProviderAgent.java` | Fixed-offer test provider (not in the default config) | **2** |
@@ -83,10 +84,24 @@ Represents the traveller. It gets requests from the UI, sends each to the Planne
 
 **Why 8:** it's the entry point for every request and one of the required agent roles.
 
-### `RecommendationAgent.java`: 6/10
-Registers in the DF as `recommendation`. It receives all proposals from the Planner (one per line: `agent=...;part=...;` plus the provider's PROPOSE fields) and replies INFORM with the chosen provider per part, e.g. `out=transport1;ret=transport2;stay=hotel1`, or FAILURE when a part has no offer. **Placeholder:** it currently picks the cheapest offer of each part.
+### `RecommendationAgent.java`: 9/10
+Registers in the DF as `recommendation`. It receives the trip request and all proposals from the Planner (one per line: `agent=...;part=...;` plus the provider's PROPOSE fields), combines them into every possible round trip (outbound x return x stay) and ranks them with `PlanScorer`. It replies INFORM with the best plan's provider per part on the first line, e.g. `out=transport1;ret=transport2;stay=hotel1`, followed by the top 3 plans with their score breakdown, which the Planner shows to the user. FAILURE when a part has no offer.
 
-**Why 6:** the flow needs it, but the logic is temporary. The real version (weighted score of price, time and comfort based on the user's priority, with a ranked list) is one of the course's required algorithms, so the *future* version is around 9.
+**Why 9:** the recommendation algorithm is one of the course's required algorithms.
+
+### `recommendation/` (`Weights`, `LegOffer`, `StayOffer`, `Plan`, `ScoredPlan`, `PlanScorer`): 9/10
+The scoring, in plain Java without JADE so it can be tested on its own:
+
+`Score = w_price * PriceScore + w_time * TimeScore + w_comfort * ComfortScore`
+
+- weights from the priority: the chosen criterion 0.6, the other two 0.2 (BALANCED: 1/3 each)
+- PriceScore = 1 - total price / budget, budget = 2 x `max_transport_eur` + nights x `max_hotel_per_night_eur`
+- TimeScore = 1 - travel minutes / (2 x `max_transport_duration_min`)
+- ComfortScore = 0.6 x stay (rating, stars, distance, breakfast) + 0.4 x legs (comfort score, changes)
+
+Every part is 0–1 and measured against the user's own limits or fixed scales, not against the other plans, so a small price difference stays a small score difference.
+
+**Why 9:** it is the recommendation algorithm.
 
 ### `ProviderAgent.java`: 9/10
 Abstract base of the Transport and Accommodation agents. It registers in the DF under `transport` or `accommodation` and runs the seller side of the protocol. It keeps one open offer per conversation-id, so a transport provider can hold an outbound and a return offer for the same request:
