@@ -30,7 +30,7 @@ import java.util.Map;
  *   Planner --CFP(trip)--> accommodation providers found in the DF               (R0001/stay)
  *   providers --PROPOSE/REFUSE--> Planner
  *   a part got no PROPOSE: Planner --REJECT_PROPOSAL--> all proposers, --FAILURE--> User
- *   Planner --REQUEST(proposals)--> Recommender --INFORM(chosen per part)--> Planner
+ *   Planner --REQUEST(trip + proposals)--> Recommender --INFORM(chosen per part + ranking)--> Planner
  *   Planner --ACCEPT_PROPOSAL--> chosen, --REJECT_PROPOSAL--> others
  *   chosen --INFORM--> Planner --INFORM(final plan)--> User
  * No negotiation or timeouts yet.
@@ -44,6 +44,7 @@ public class PlannerAgent extends Agent {
         int waitingFor;                                  // answers still expected
         List<ACLMessage> proposals = new ArrayList<>();
         List<ACLMessage> accepted = new ArrayList<>();
+        String ranking = "";                             // the Recommender's ranking, as text
     }
 
     /** Jobs by request_id. */
@@ -150,8 +151,9 @@ public class PlannerAgent extends Agent {
             finish(requestId, ACLMessage.FAILURE, "No offer for: " + String.join(", ", missing));
             return;
         }
-        // One proposal per line: the provider's name and the part, then its PROPOSE fields
-        StringBuilder content = new StringBuilder();
+        // The trip (for the user's priority and limits), then one proposal per line:
+        // the provider's name and the part, then its PROPOSE fields
+        StringBuilder content = new StringBuilder(TripRequestCsv.toMessageContent(job.trip)).append('\n');
         for (ACLMessage p : job.proposals) {
             content.append("agent=").append(p.getSender().getLocalName())
                     .append(";part=").append(partOf(p).key()).append(';')
@@ -170,7 +172,10 @@ public class PlannerAgent extends Agent {
         if (job == null) {
             return;
         }
-        Map<String, String> chosen = MessageFields.read(msg.getContent()); // part key -> provider name
+        // First line: part key -> provider name; the rest: the ranking, shown to the user with the plan
+        String[] answer = msg.getContent().split("\n", 2);
+        Map<String, String> chosen = MessageFields.read(answer[0]);
+        job.ranking = answer.length > 1 ? answer[1] : "";
         for (ACLMessage p : job.proposals) {
             ACLMessage reply = p.createReply();
             if (p.getSender().getLocalName().equals(chosen.get(partOf(p).key()))) {
@@ -210,6 +215,9 @@ public class PlannerAgent extends Agent {
             total += MessageFields.number(f, "price");
         }
         plan.append("  Total: ").append(MessageFields.money(total)).append(" EUR");
+        if (!job.ranking.isEmpty()) {
+            plan.append("\n\n").append(job.ranking);
+        }
         finish(requestId, ACLMessage.INFORM, plan.toString());
     }
 
