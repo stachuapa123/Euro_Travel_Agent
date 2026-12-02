@@ -28,7 +28,8 @@ What each file in the project does, and how crucial it is.
 | `model/TransportOption.java` | One row of the transport data | **7** |
 | `model/AccommodationOffer.java` | One row of the accommodation data | **7** |
 | `model/ProviderCsv.java` | Loads the provider datasets | **7** |
-| `data/europe_travel_*.csv` | Transport, accommodation and request datasets | **8** |
+| `data/europe_travel_transport.csv`, `data/europe_travel_accommodation.csv` | Provider datasets | **8** |
+| `data/europe_travel_user_requests_500.csv` | Sample trip requests | **3** |
 | `README.md` | Build/run instructions (required for release) | **7** |
 | `ui/ConsoleUserInterface.java` | Command-line menu | **7** |
 | `agents/RecommendationAgent.java` | Ranks round-trip plans by the user's priority | **9** |
@@ -73,9 +74,11 @@ The coordinator and buyer. Each trip request (keyed by `request_id`) is a round 
 1. parses the CSV request and replies AGREE to the user
 2. searches the DF for `transport` and `accommodation` providers and sends the CFPs: the trip to the transport providers (outbound), the trip with origin and destination swapped to the transport providers (return), and the trip to the accommodation providers (stay)
 3. collects PROPOSE/REFUSE answers; if a part got no offer at all, it rejects the offers it has and replies FAILURE to the user, naming the missing part(s)
-4. sends the proposals to the Recommendation agent
+4. sends the trip request and the proposals to the Recommendation agent
 5. sends ACCEPT_PROPOSAL to the chosen offer of each part and REJECT_PROPOSAL to the rest
-6. waits for the INFORM confirmations, then sends the final plan (outbound, return, stay, total) to the user
+6. waits for the INFORM confirmations, then sends the final plan (outbound, return, stay, total) and the Recommender's ranking to the user
+
+A message it can't read fails only its own request (FAILURE to the user); the other requests go on.
 
 **Why 9:** it's the centre of the system and covers DF discovery and the CFP protocol (checkpoint 2). Still missing: negotiation and timeouts.
 
@@ -85,7 +88,7 @@ Represents the traveller. It gets requests from the UI, sends each to the Planne
 **Why 8:** it's the entry point for every request and one of the required agent roles.
 
 ### `RecommendationAgent.java`: 9/10
-Registers in the DF as `recommendation`. It receives the trip request and all proposals from the Planner (one per line: `agent=...;part=...;` plus the provider's PROPOSE fields), combines them into every possible round trip (outbound x return x stay) and ranks them with `PlanScorer`. It replies INFORM with the best plan's provider per part on the first line, e.g. `out=transport1;ret=transport2;stay=hotel1`, followed by the top 3 plans with their score breakdown, which the Planner shows to the user. FAILURE when a part has no offer.
+Registers in the DF as `recommendation`. It receives the trip request and all proposals from the Planner (one per line: `agent=...;part=...;` plus the provider's PROPOSE fields), combines them into every possible round trip (outbound x return x stay) and ranks them with `PlanScorer`. It replies INFORM with the best plan's provider per part on the first line, e.g. `out=transport1;ret=transport2;stay=hotel1`, followed by the top 3 plans with their score breakdown, which the Planner shows to the user. FAILURE when a part has no offer or the request can't be read.
 
 **Why 9:** the recommendation algorithm is one of the course's required algorithms.
 
@@ -110,7 +113,7 @@ Abstract base of the Transport and Accommodation agents. It registers in the DF 
 - REJECT_PROPOSAL: drops the open offer, no reply
 
 PROPOSE content is `key=value` pairs (see `MessageFields`): `type`, `price` (total EUR), the facts of the offer, and `desc` (one-line text) last, e.g.
-`type=transport;price=72.84;offerId=T0123;mode=TRAIN;provider=DanubeExpress;from=Krakow;to=Warsaw;departure=05:05;arrival=07:53;durationMin=168;transfers=0;comfort=3.8;refundable=no;desc=...`
+`type=transport;price=72.84;offerId=T0402;mode=TRAIN;provider=DanubeExpress;from=Krakow;to=Warsaw;departure=05:05;arrival=07:53;durationMin=168;transfers=0;comfort=4.4;refundable=no;desc=...`
 
 The config values in parentheses are filters (operators or property types); none means the whole dataset.
 
@@ -127,7 +130,7 @@ Loads `europe_travel_accommodation.csv`, keeps the property types it was given, 
 **Why 8:** one of the required agent roles.
 
 ### `DummyProviderAgent.java`: 2/10
-Fixed-offer Transport/Accommodation agent: always proposes the price and description given in the config and always confirms. No longer in the default config; kept for quick tests.
+Fixed-offer Transport/Accommodation agent: always proposes the price and description given in the config, plus fixed values for the fields the Recommender scores (duration, changes, comfort / stars, rating, distance, breakfast), and always confirms. No longer in the default config; kept for quick tests.
 
 **Why 2:** replaced by `TransportAgent` and `AccommodationAgent`.
 
@@ -146,7 +149,7 @@ Converts a `TripRequest` to and from CSV:
 - reading `europe_travel_user_requests_500.csv`
 - field parsers for typed input (accepts `243,87` as well as `243.87`)
 
-The last column, `priority`, is optional when reading: rows without it (like the sample file) get `BALANCED`. Rows are always written with it.
+The last column, `priority`, is optional when reading: rows without it (like the sample file) or with an empty value get `BALANCED`. Rows are always written with it. In message content, the header and the row must have the same number of columns.
 
 **Why 8:** it defines the message format between agents. Kept separate from `TripRequest` so the format can change (e.g. to JSON) without touching the data class. It could be merged into `TripRequest` if you prefer fewer files.
 
@@ -156,7 +159,7 @@ Enum of allowed `preferred_mode` values: `ANY`, `TRAIN`, `AIR` (the same names a
 **Why 6:** small, but `TripRequest` depends on it (the project doesn't compile without it). Update it if your transport data uses different names.
 
 ### `Priority.java`: 6/10
-Enum of allowed `priority` values: `LOW_COST`, `FAST`, `COMFORT`, `BALANCED`. The Recommendation agent will turn it into weights for price, travel time and comfort. `BALANCED` is the default when a request doesn't say.
+Enum of allowed `priority` values: `LOW_COST`, `FAST`, `COMFORT`, `BALANCED`. The Recommendation agent turns it into weights for price, travel time and comfort (see `Weights`). `BALANCED` is the default when a request doesn't say.
 
 **Why 6:** small, but the recommendation algorithm depends on it.
 
@@ -207,6 +210,11 @@ An interface listing what any UI must do: show status/result/error, and notify t
 Requirements, build and run commands, IntelliJ usage, Maven installation, project layout, how to add an agent, troubleshooting.
 
 **Why 7:** not needed to run anything, but the final release **must** include build and run instructions the teacher can reproduce.
+
+### `src/main/resources/data/europe_travel_transport.csv`, `europe_travel_accommodation.csv`: 8/10
+The provider datasets: 1000 connections (train and air) and 1000 properties (hotels, hostels, guesthouses, apartments). The Transport and Accommodation agents load them at startup.
+
+**Why 8:** without them the providers have nothing to offer.
 
 ### `src/main/resources/data/europe_travel_user_requests_500.csv`: 3/10
 500 sample trip requests, used by menu option 3 (pick one by number, or send all).

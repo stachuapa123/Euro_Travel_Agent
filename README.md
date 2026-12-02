@@ -1,6 +1,6 @@
 # Multi-Agent Travel Planner
 
-A JADE multi-agent system that plans a round trip between European cities. Provider agents compete with offers, a Recommendation agent ranks the plans, and the Planner negotiates the price of the best one.
+A JADE multi-agent system that plans a round trip between European cities. Provider agents compete with offers, a Recommendation agent ranks the plans, and the Planner books the best one. Price negotiation is the next step (not implemented yet).
 
 Group: Kacper Neumann, Bartłomiej Śliwa, Stanisław Apanasiewicz
 
@@ -18,7 +18,7 @@ JADE is downloaded automatically by Maven from Maven Central (`de.enflexit.jade`
 
 
 1. run this in terminal
- `$env:Path += ";C:\Program Files\JetBrains\IntelliJ IDEA 2025.2\plugins\maven\lib\maven3\bin` (or change IDEA 202X.X to what you have)
+ `$env:Path += ";C:\Program Files\JetBrains\IntelliJ IDEA 2025.2\plugins\maven\lib\maven3\bin"` (or change IDEA 202X.X to what you have)
 Run these from the project folder (the one containing `pom.xml`):
 
 ```bash
@@ -35,7 +35,7 @@ java -jar target/travel-planner.jar path/to/my-config.properties
 
 The first build downloads JADE and the Maven plugins, so it takes a minute.
 
-Expected output: after the JADE startup log the console menu appears. Choose `3` and then `1` to send the first sample request; the providers' offers and the selected round trip follow:
+Expected output: after the JADE startup log the console menu appears. Choose `3` and then `1` to send the first sample request; the providers' offers, the selected round trip and the ranking of the best plans follow:
 
 ```
   [R0001] Planner agreed: sent CFP to 3 transport providers (outbound and return) and 3 accommodation providers
@@ -46,6 +46,11 @@ Selected plan:
   return    AIR AtlanticDemo Warsaw-Krakow 09:18-11:16 1h 58min 0 changes   123.86 EUR  (transport2)
   stay      Hotel Canal Stay 615, Warsaw, 4*, rating 8.6, 4.8 km from centre, breakfast, 5 night(s) x 41.58 EUR   207.90 EUR  (hotel1)
   Total: 404.60 EUR
+
+Ranking of 6 plan(s) for priority BALANCED (weights: price 0.33, time 0.33, comfort 0.33; budget 1483.99 EUR):
+1. score 0.66  (price 0.73, time 0.45, comfort 0.79)  total 404.60 EUR
+   outbound transport1 72.84 EUR, return transport2 123.86 EUR, stay hotel1 207.90 EUR
+...
 ```
 
 Stop it with `Ctrl+C`. Set `jade.gui=true` in `config.properties` to open the JADE management GUI (useful for the Sniffer and for viewing the DF).
@@ -114,10 +119,15 @@ pom.xml                          build config, JADE dependency
 src/main/java/travelplanner/
     Launcher.java                starts the JADE platform and the agents from config
     agents/                      one class per agent type
+    model/                       trip request, offers and message formats
+    recommendation/              plan scoring (plain Java, no JADE)
+    ui/                          console menu
 src/main/resources/
-    config.properties            platform settings, agent list, sample trip request
-    data/                        (to add) synthetic cities, connections, accommodation
+    config.properties            platform settings, agent list, user settings
+    data/                        transport, accommodation and sample request CSVs
 ```
+
+See `ProjectFiles.md` for a description of each file.
 
 ## Adding an agent
 
@@ -125,8 +135,10 @@ src/main/resources/
 2. Add it to `agents=` in `config.properties`, before `user`:
 
    ```
-   agents=planner:travelplanner.agents.PlannerAgent;\
-          transport1:travelplanner.agents.TransportAgent(STUBBORN);\
+   agents=transport1:travelplanner.agents.TransportAgent(AlpineRail,DanubeExpress);\
+          hotel1:travelplanner.agents.AccommodationAgent(hotel);\
+          recommender:travelplanner.agents.RecommendationAgent;\
+          planner:travelplanner.agents.PlannerAgent;\
           user:travelplanner.agents.UserAgent
    ```
 
