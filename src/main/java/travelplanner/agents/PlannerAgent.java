@@ -60,25 +60,34 @@ public class PlannerAgent extends Agent {
                     block();
                     return;
                 }
-                switch (msg.getPerformative()) {
-                    case ACLMessage.REQUEST -> startJob(msg);
-                    case ACLMessage.PROPOSE, ACLMessage.REFUSE -> onProviderAnswer(msg);
-                    case ACLMessage.INFORM -> {
-                        if (fromRecommender(msg)) {
-                            onRecommendation(msg);
-                        } else {
-                            onConfirmation(msg);
-                        }
-                    }
-                    case ACLMessage.FAILURE -> {
-                        if (fromRecommender(msg)) {
-                            onRecommendationFailure(msg);
-                        }
-                    }
-                    default -> { }
+                try {
+                    onMessage(msg);
+                } catch (RuntimeException e) {
+                    // an uncaught exception would stop the whole agent, so only this request fails
+                    onBadMessage(msg, e);
                 }
             }
         });
+    }
+
+    private void onMessage(ACLMessage msg) {
+        switch (msg.getPerformative()) {
+            case ACLMessage.REQUEST -> startJob(msg);
+            case ACLMessage.PROPOSE, ACLMessage.REFUSE -> onProviderAnswer(msg);
+            case ACLMessage.INFORM -> {
+                if (fromRecommender(msg)) {
+                    onRecommendation(msg);
+                } else {
+                    onConfirmation(msg);
+                }
+            }
+            case ACLMessage.FAILURE -> {
+                if (fromRecommender(msg)) {
+                    onRecommendationFailure(msg);
+                }
+            }
+            default -> { }
+        }
     }
 
     // 1. User request -> CFP for each part to the providers of that part
@@ -134,6 +143,7 @@ public class PlannerAgent extends Agent {
         if (job == null) {
             return;
         }
+        partOf(msg); // throws on an unknown part, so the request fails because of the right message
         if (msg.getPerformative() == ACLMessage.PROPOSE) {
             job.proposals.add(msg);
         }
@@ -196,6 +206,18 @@ public class PlannerAgent extends Agent {
         }
         rejectAll(job.proposals);
         finish(msg.getConversationId(), ACLMessage.FAILURE, "No plan recommended: " + msg.getContent());
+    }
+
+    /** A message that cannot be read: its request fails, the other requests go on. */
+    private void onBadMessage(ACLMessage msg, RuntimeException e) {
+        String sender = msg.getSender().getLocalName();
+        System.err.println("[" + getLocalName() + "] bad message from " + sender + ": " + e);
+        String requestId = requestIdOf(msg);
+        Job job = jobs.get(requestId);
+        if (job != null) {
+            rejectAll(job.proposals);
+            finish(requestId, ACLMessage.FAILURE, "Could not read the answer of " + sender);
+        }
     }
 
     // 4. When every accepted provider confirmed, send the plan to the user

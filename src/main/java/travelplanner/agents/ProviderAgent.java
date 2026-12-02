@@ -23,7 +23,7 @@ import java.util.TreeSet;
  * Common part of the Transport and Accommodation agents: DF registration and the seller side
  * of the CFP protocol. Subclasses only load their data and pick an offer for a request.
  *
- * Protocol (conversation-id = request_id):
+ * Protocol (conversation-id = request_id + "/" + trip part, e.g. R0001/out, see TripPart):
  *   Planner --CFP(trip request CSV, see TripRequestCsv)--> provider
  *   provider --PROPOSE(offer fields, see below)--> Planner              when something matches
  *   provider --REFUSE(reason)--> Planner                              when nothing matches or the CFP is unreadable

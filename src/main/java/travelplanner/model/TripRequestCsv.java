@@ -62,14 +62,14 @@ public final class TripRequestCsv {
 
     // ---- reading ---------------------------------------------------------------------------
 
-    /** Reads one data row; the priority column may be left out (then BALANCED). */
+    /** Reads one data row; the priority may be left out or empty (then BALANCED). */
     public static TripRequest fromRow(String row) {
         String[] f = row.split(",", -1);
         if (f.length != COLUMNS && f.length != COLUMNS - 1) {
             throw new IllegalArgumentException("expected " + COLUMNS + " columns (or " + (COLUMNS - 1)
                     + " without priority), got " + f.length + ": " + row);
         }
-        Priority priority = f.length == COLUMNS ? Priority.parse(f[11]) : Priority.BALANCED;
+        Priority priority = f.length == COLUMNS && !f[11].isBlank() ? Priority.parse(f[11]) : Priority.BALANCED;
         return new TripRequest(
                 f[0],
                 f[1],
@@ -94,6 +94,10 @@ public final class TripRequestCsv {
         if (!lines.isEmpty() && lines.get(0).startsWith("request_id")) {
             if (!isHeader(lines.get(0))) {
                 throw new IllegalArgumentException("unexpected CSV header: " + lines.get(0));
+            }
+            if (lines.size() == 2 && columns(lines.get(0)) != columns(lines.get(1))) {
+                throw new IllegalArgumentException("the header has " + columns(lines.get(0))
+                        + " columns, but the row has " + columns(lines.get(1)));
             }
             lines = lines.subList(1, lines.size());
         }
@@ -125,6 +129,10 @@ public final class TripRequestCsv {
 
     private static boolean isHeader(String line) {
         return line.equals(HEADER) || line.equals(HEADER_WITHOUT_PRIORITY);
+    }
+
+    private static int columns(String line) {
+        return line.split(",", -1).length;
     }
 
     // ---- field parsers (also used for typed console input) ---------------------------------

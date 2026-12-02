@@ -17,7 +17,8 @@ import java.util.Map;
  * Arguments (from config): service type, price in EUR, description. Example:
  *   transport1:travelplanner.agents.DummyProviderAgent(transport,120,Train 4h 30min)
  *
- * PROPOSE content: type=...;price=...;desc=... (key=value, see MessageFields)
+ * PROPOSE content: type=...;price=...;desc=... (key=value, see MessageFields), plus fixed values
+ * for the fields the Recommender scores (duration, changes, comfort / stars, rating, distance, breakfast)
  */
 public class DummyProviderAgent extends Agent {
 
@@ -28,6 +29,16 @@ public class DummyProviderAgent extends Agent {
         Map<String, String> fields = new LinkedHashMap<>();
         fields.put("type", type);
         fields.put("price", (String) args[2]);
+        if (type.equals("transport")) {
+            fields.put("durationMin", "270");
+            fields.put("transfers", "0");
+            fields.put("comfort", "3");
+        } else {
+            fields.put("stars", "3");
+            fields.put("rating", "7.5");
+            fields.put("distanceKm", "2");
+            fields.put("breakfast", "no");
+        }
         fields.put("desc", (String) args[3]);
         String offer = MessageFields.write(fields);
 
