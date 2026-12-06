@@ -99,7 +99,7 @@ public class DummyProviderAgent extends Agent {
                         return; // REJECT_PROPOSAL or anything else: nothing to do
                     }
                 }
-                send(reply);
+                MessageLog.send(myAgent, reply);
             }
         });
     }

@@ -151,7 +151,7 @@ public abstract class ProviderAgent extends Agent {
                     ACLMessage reply = msg.createReply();
                     reply.setPerformative(ACLMessage.NOT_UNDERSTOOD);
                     reply.setContent(e.getMessage());
-                    send(reply);
+                    MessageLog.send(myAgent, reply);
                 }
             }
         });
@@ -176,7 +176,7 @@ public abstract class ProviderAgent extends Agent {
         } catch (IllegalArgumentException e) {
             reply.setPerformative(ACLMessage.REFUSE);
             reply.setContent("cannot read the request: " + e.getMessage());
-            send(reply);
+            MessageLog.send(this, reply);
             return;
         }
 
@@ -184,15 +184,12 @@ public abstract class ProviderAgent extends Agent {
         if (offer == null) {
             reply.setPerformative(ACLMessage.REFUSE);
             reply.setContent(noOfferReason(request));
-            System.out.println("[" + getLocalName() + "] REFUSE " + request.requestId() + ": " + reply.getContent());
         } else {
             openOffers.put(cfp.getConversationId(), new OpenOffer(offer));
             reply.setPerformative(ACLMessage.PROPOSE);
             reply.setContent(offer.toContent(serviceType()));
-            System.out.println("[" + getLocalName() + "] PROPOSE " + request.requestId() + ": "
-                    + price(offer.priceEur()) + " EUR " + offer.description());
         }
-        send(reply);
+        MessageLog.send(this, reply);
     }
 
     /**
@@ -205,35 +202,29 @@ public abstract class ProviderAgent extends Agent {
         if (open == null) {
             reply.setPerformative(ACLMessage.REFUSE);
             reply.setContent("no open offer for " + propose.getConversationId());
-            send(reply);
+            MessageLog.send(this, reply);
             return;
         }
         double offered = NegotiationProtocol.priceOf(propose.getContent());
         int round = NegotiationProtocol.roundOf(propose.getContent());
         Move move = open.strategy.respond(offered, round);
-        String id = propose.getConversationId();
         switch (move.kind()) {
             case ACCEPT -> {
                 open.agreedPrice = move.price();
                 reply.setPerformative(ACLMessage.ACCEPT_PROPOSAL);
                 reply.setContent(NegotiationProtocol.price(move.price()));
-                System.out.println("[" + getLocalName() + "] " + id + " round " + round + ": accepts "
-                        + price(move.price()) + " EUR (asked " + price(open.offer.priceEur()) + ")");
             }
             case COUNTER -> {
                 reply.setPerformative(ACLMessage.REJECT_PROPOSAL);
                 reply.setContent(NegotiationProtocol.offer(move.price(), round));
-                System.out.println("[" + getLocalName() + "] " + id + " round " + round + ": rejects "
-                        + price(offered) + " EUR, counter " + price(move.price()) + " EUR");
             }
             case WITHDRAW -> {
                 // the reason does not reveal the minimum price (reservation values stay private)
                 reply.setPerformative(ACLMessage.REFUSE);
                 reply.setContent("round limit reached, " + price(offered) + " EUR is too low");
-                System.out.println("[" + getLocalName() + "] " + id + " round " + round + ": withdraws");
             }
         }
-        send(reply);
+        MessageLog.send(this, reply);
     }
 
     /**
@@ -246,7 +237,7 @@ public abstract class ProviderAgent extends Agent {
         if (open == null) {
             reply.setPerformative(ACLMessage.FAILURE);
             reply.setContent("no open offer for request " + accept.getConversationId());
-            send(reply);
+            MessageLog.send(this, reply);
             return;
         }
         double agreed = open.agreedPrice != null ? open.agreedPrice : open.offer.priceEur();
@@ -260,7 +251,7 @@ public abstract class ProviderAgent extends Agent {
             reply.setPerformative(ACLMessage.INFORM);
             reply.setContent("Booking confirmed: " + open.offer.description() + " for " + price(price) + " EUR");
         }
-        send(reply);
+        MessageLog.send(this, reply);
     }
 
     /** Rollback (Cancel meta-protocol): undo the booking, answer INFORM or FAILURE. */
@@ -271,12 +262,11 @@ public abstract class ProviderAgent extends Agent {
             open.booked = false;
             reply.setPerformative(ACLMessage.INFORM);
             reply.setContent("Booking cancelled");
-            System.out.println("[" + getLocalName() + "] " + cancel.getConversationId() + ": booking cancelled");
         } else {
             reply.setPerformative(ACLMessage.FAILURE);
             reply.setContent("nothing booked for " + cancel.getConversationId());
         }
-        send(reply);
+        MessageLog.send(this, reply);
     }
 
     private Set<String> filtersFromArguments() {

@@ -20,6 +20,7 @@ What each file in the project does, and how crucial it is.
 | `agents/PlanNegotiationBehaviour.java` | Buyer side: negotiate the ranked plans, commit, rollback, fallback | **9** |
 | `agents/PartNegotiationBehaviour.java` | Buyer side: alternating offers for one part with one seller | **8** |
 | `negotiation/*.java` | Concession formula, buyer and seller strategies, message format | **8** |
+| `agents/MessageLog.java` | Prints every ACL message sent (message trace) | **7** |
 | `agents/ProviderAgent.java` | Shared seller side: DF, PROPOSE/REFUSE, negotiation, INFORM/FAILURE | **9** |
 | `agents/TransportAgent.java` | Offers connections from the transport data | **8** |
 | `agents/AccommodationAgent.java` | Offers stays from the accommodation data | **8** |
@@ -56,13 +57,14 @@ Maven's project file. It sets Java 17, downloads JADE (`de.enflexit.jade` from M
 **Why 10:** without it there's no build, no JADE and no way to run the project.
 
 ### `Launcher.java`: 10/10
-The program's `main` method. It reads `config.properties`, starts the JADE main container (with the AMS and DF), then creates every agent listed in `agents=`, in that order. Each agent receives the whole config as its first argument.
+The program's `main` method. It reads `config.properties`, turns the message trace on or off (`MessageLog.configure`), starts the JADE main container (with the AMS and DF), then creates every agent listed in `agents=`, in that order. Each agent receives the whole config as its first argument.
 
 **Why 10:** nothing starts without it.
 
 ### `src/main/resources/config.properties`: 9/10
 All settings in one place:
 - JADE host, port, and whether to open the JADE GUI
+- `log.messages`: print every ACL message the agents send (default `true`)
 - `agents=`: which agents start, with which class and arguments. Providers come first and the User comes last.
 - `user.*`: User agent settings (UI type, planner name, reply timeout, shutdown on quit)
 
@@ -100,6 +102,11 @@ At the end, every offer that wasn't booked is released with REJECT_PROPOSAL. Ans
 Alternating offers with one seller for one part: the Planner sends PROPOSE `price=...;round=...`; the seller answers ACCEPT_PROPOSAL (deal), REJECT_PROPOSAL with its counter-offer, or REFUSE (it withdraws). `BuyerStrategy` decides whether to accept the counter (by proposing exactly that price), counter again or withdraw. A generic `Behaviour` with a step state machine; it waits with `block(ms)` and receives only its own replies (same protocol, conversation-id and sender). Not negotiated when the request has `negotiation_enabled=no` or the stay offer has `negotiable=no`: the asked price is the deal.
 
 **Why 8:** the bilateral negotiation itself.
+
+### `MessageLog.java`: 7/10
+The message trace. Every agent sends through `MessageLog.send(agent, msg)` instead of `send(msg)` (`Agent.send` is final in JADE, so it can't be overridden). Before sending it prints one line: conversation-id, sender -> receiver(s), performative and a short summary of the content (trip, price and round, ranked plans, or the first line of text). Switched off with `log.messages=false`. JADE's own DF requests don't go through it, so the Planner prints the DF search result itself.
+
+**Why 7:** shows the whole conversation between the agents in the console, not only the final result. The JADE Sniffer shows the same as a diagram.
 
 ### `negotiation/` (`Concession`, `ConcessionStrategy`, `BuyerStrategy`, `SellerStrategy`, `Move`, `RankedPlan`, `NegotiationProtocol`): 8/10
 Plain Java without JADE, so it can be tested on its own:

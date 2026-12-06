@@ -41,19 +41,35 @@ Expected output: after the JADE startup log the console menu appears. Choose `2`
 R9001,Krakow,Warsaw,243.87,199.25,5,ANY,258,7.8,4.9,yes,LOW_COST
 ```
 
-The providers' offers, the negotiation rounds, the booked round trip and the ranking of the best plans follow:
+Every ACL message the agents send is printed as one `>>` line (conversation-id, sender -> receiver(s), performative, content summary), with the agents' own decisions in between as `[agent]` lines. So the console shows the whole exchange: request, DF search, call for proposals, offers, ranking, negotiation rounds, booking, and then the result:
 
 ```
-  [R9001] Planner agreed: sent CFP to 3 transport providers (outbound and return) and 3 accommodation providers
-[transport1] PROPOSE R9001: 72.84 EUR TRAIN DanubeExpress Krakow-Warsaw 05:05-07:53 2h 48min 0 changes
+  >> R9001       user -> planner  REQUEST  trip Krakow -> Warsaw, 5 night(s), LOW_COST, negotiation on
+[planner] R9001: DF search found transport [transport1, transport3, transport2], accommodation [hotel2, hotel1, hotel3]
+  >> R9001/out   planner -> transport1, transport3, transport2  CFP  trip Krakow -> Warsaw, 5 night(s), LOW_COST, negotiation on
 ...
+  >> R9001/out   transport1 -> planner  PROPOSE  price 72.84 EUR, TRAIN DanubeExpress Krakow-Warsaw 05:05-07:53 2h 48min 0 changes
+  >> R9001/ret   transport1 -> planner  REFUSE  no connection Warsaw-Krakow within 243.87 EUR and 258 min
+...
+  >> R9001       planner -> recommender  REQUEST  trip Krakow -> Warsaw, 5 night(s), LOW_COST, negotiation on + 6 offer(s) to rank
+  >> R9001       recommender -> planner  INFORM  6 ranked plan(s), best: out=transport1;ret=transport2;stay=hotel1;score=0.68 + ranking text
 [planner] R9001: plan 1 (score 0.68): out transport1, ret transport2, stay hotel1
-[planner] R9001/out with transport1: round 0: offers 58.27 EUR
-[transport1] R9001/out round 0: rejects 58.27 EUR, counter 71.63 EUR
+[planner] R9001/out with transport1: BOULWARE buyer: asked 72.84 EUR, opening offer 58.27 EUR, private limit 72.84 EUR
+  >> R9001/out   planner -> transport1  PROPOSE  price 58.27 EUR, round 0
+  >> R9001/out   transport1 -> planner  REJECT-PROPOSAL  price 71.63 EUR, round 0
 ...
-[transport1] R9001/out round 5: accepts 66.77 EUR (asked 72.84)
+[planner] R9001/out with transport1: counter 66.77 EUR is acceptable, accepting it
+  >> R9001/out   planner -> transport1  PROPOSE  price 66.77 EUR, round 5
+  >> R9001/out   transport1 -> planner  ACCEPT-PROPOSAL  price 66.77 EUR
+...
 [planner] R9001: all parts agreed, booking plan 1
+  >> R9001/out   planner -> transport1  ACCEPT-PROPOSAL  price 66.77 EUR
+  >> R9001/out   transport1 -> planner  INFORM  Booking confirmed: TRAIN DanubeExpress Krakow-Warsaw 05:05-07:53 2h 48min 0 changes for 66.77 EUR
 ...
+  >> R9001       planner -> user  INFORM  Selected plan: rank 1 of 6, score 0.68 at the asked prices ...
+----------------------------------------
+  Result for R9001
+----------------------------------------
 Selected plan: rank 1 of 6, score 0.68 at the asked prices
   outbound  TRAIN DanubeExpress Krakow-Warsaw 05:05-07:53 2h 48min 0 changes  (transport1)
             asked 72.84 EUR, agreed 66.77 EUR after 6 offer(s)
@@ -71,9 +87,11 @@ Ranking of 6 plan(s) for priority LOW_COST (weights: price 0.60, time 0.20, comf
 
 The sample requests (menu `3`) work the same way; those with `negotiation_enabled=no`, like R0001, are booked at the asked prices.
 
-To see a rollback and a fallback to the next plan, add a test hotel that accepts the negotiation but fails the booking to `agents=` in `config.properties`, e.g. `hotel4:travelplanner.agents.DummyProviderAgent(accommodation,50,Test hotel,failBooking);\`.
+To see a rollback and a fallback to the next plan, add a test hotel that accepts the negotiation but fails the booking to `agents=` in `config.properties`, e.g. `hotel4:travelplanner.agents.DummyProviderAgent(accommodation,50,Test hotel,failBooking);\`. The trace then shows its `FAILURE`, the `CANCEL` sent to the parts already booked and the next plan being negotiated.
 
-Stop it with `Ctrl+C`. Set `jade.gui=true` in `config.properties` to open the JADE management GUI (useful for the Sniffer and for viewing the DF).
+Set `log.messages=false` in `config.properties` to hide the `>>` lines and see only the agents' own output.
+
+Stop it with `Ctrl+C`. Set `jade.gui=true` in `config.properties` to open the JADE management GUI: the DF view, and the Sniffer, which draws the same message exchange as a diagram (start it from the GUI and sniff `user`, `planner`, `recommender` and the providers).
 
 ## Running in IntelliJ IDEA (no Maven install needed)
 

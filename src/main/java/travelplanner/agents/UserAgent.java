@@ -108,7 +108,7 @@ public class UserAgent extends Agent {
             msg.setConversationId(request.requestId());
             msg.setReplyWith(request.requestId() + "-" + System.currentTimeMillis());
             msg.setContent(TripRequestCsv.toMessageContent(request));
-            myAgent.send(msg);
+            MessageLog.send(myAgent, msg);
         }
     }
 

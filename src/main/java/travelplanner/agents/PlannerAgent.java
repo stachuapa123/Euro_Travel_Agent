@@ -107,16 +107,19 @@ public class PlannerAgent extends Agent {
         } catch (IllegalArgumentException e) {
             userReply.setPerformative(ACLMessage.NOT_UNDERSTOOD);
             userReply.setContent(e.getMessage());
-            send(userReply);
+            MessageLog.send(this, userReply);
             return;
         }
         List<AID> transport = find("transport");
         List<AID> accommodation = find("accommodation");
+        // the DF search itself is JADE's own request to the df agent, so it is not in the message trace
+        System.out.println("[" + getLocalName() + "] " + trip.requestId() + ": DF search found transport "
+                + names(transport) + ", accommodation " + names(accommodation));
         if (transport.isEmpty() || accommodation.isEmpty()) {
             userReply.setPerformative(ACLMessage.FAILURE);
             userReply.setContent("A round trip needs transport and accommodation providers, found "
                     + transport.size() + " transport and " + accommodation.size() + " accommodation in the DF");
-            send(userReply);
+            MessageLog.send(this, userReply);
             return;
         }
 
@@ -133,7 +136,7 @@ public class PlannerAgent extends Agent {
         userReply.setPerformative(ACLMessage.AGREE);
         userReply.setContent("sent CFP to " + transport.size() + " transport providers (outbound and return) and "
                 + accommodation.size() + " accommodation providers");
-        send(userReply);
+        MessageLog.send(this, userReply);
     }
 
     private void sendCfp(List<AID> providers, TripRequest trip, TripPart part, String content) {
@@ -141,7 +144,7 @@ public class PlannerAgent extends Agent {
         providers.forEach(cfp::addReceiver);
         cfp.setConversationId(trip.requestId() + "/" + part.key());
         cfp.setContent(content);
-        send(cfp);
+        MessageLog.send(this, cfp);
     }
 
     // 2. Collect proposals; when all have answered and every part has an offer, ask the recommender
@@ -181,7 +184,7 @@ public class PlannerAgent extends Agent {
         request.addReceiver(recommender());
         request.setConversationId(requestId);
         request.setContent(content.toString().trim());
-        send(request);
+        MessageLog.send(this, request);
     }
 
     // 3. Negotiate the ranked plans, best first (buyer side, see PlanNegotiationBehaviour)
@@ -243,7 +246,7 @@ public class PlannerAgent extends Agent {
         ACLMessage reply = job.userRequest.createReply();
         reply.setPerformative(performative);
         reply.setContent(content);
-        send(reply);
+        MessageLog.send(this, reply);
     }
 
     /** Releases the providers' open offers. */
@@ -251,7 +254,7 @@ public class PlannerAgent extends Agent {
         for (ACLMessage p : proposals) {
             ACLMessage reply = p.createReply();
             reply.setPerformative(ACLMessage.REJECT_PROPOSAL);
-            send(reply);
+            MessageLog.send(this, reply);
         }
     }
 
@@ -274,6 +277,10 @@ public class PlannerAgent extends Agent {
             case RETURN -> "return trip " + trip.destination() + "-" + trip.origin();
             case STAY -> "stay in " + trip.destination();
         };
+    }
+
+    private static List<String> names(List<AID> agents) {
+        return agents.stream().map(AID::getLocalName).toList();
     }
 
     private boolean fromRecommender(ACLMessage msg) {

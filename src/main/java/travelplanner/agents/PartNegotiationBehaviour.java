@@ -64,7 +64,9 @@ class PartNegotiationBehaviour extends Behaviour {
             return;
         }
         offer = strategy.offerAt(0);
-        log(strategy.strategy() + " buyer, asked " + money(deal.askedPrice) + " EUR");
+        // printed only here, never sent: the limit is the buyer's private reservation value
+        log(strategy.strategy() + " buyer: asked " + money(deal.askedPrice) + " EUR, opening offer "
+                + money(offer) + " EUR, private limit " + money(strategy.reservationValue()) + " EUR");
     }
 
     @Override
@@ -86,8 +88,7 @@ class PartNegotiationBehaviour extends Behaviour {
         propose.setPerformative(ACLMessage.PROPOSE);
         propose.setProtocol(NegotiationProtocol.PROTOCOL);
         propose.setContent(NegotiationProtocol.offer(offer, round));
-        myAgent.send(propose);
-        log("round " + round + ": offers " + money(offer) + " EUR");
+        MessageLog.send(myAgent, propose);
         deadline = System.currentTimeMillis() + REPLY_TIMEOUT_MS;
         step = Step.WAIT_ANSWER;
     }
@@ -124,13 +125,10 @@ class PartNegotiationBehaviour extends Behaviour {
                 switch (move.kind()) {
                     case ACCEPT -> {
                         // accepting the counter-offer = proposing exactly that price; the seller then accepts it
-                        log("seller counters " + money(counter) + " EUR, acceptable");
+                        log("counter " + money(counter) + " EUR is acceptable, accepting it");
                         nextOffer(move.price());
                     }
-                    case COUNTER -> {
-                        log("seller counters " + money(counter) + " EUR");
-                        nextOffer(move.price());
-                    }
+                    case COUNTER -> nextOffer(move.price());
                     case WITHDRAW -> fail("the seller's last price " + money(counter)
                             + " EUR is above the buyer's limit after " + (round + 1) + " offer(s)");
                 }

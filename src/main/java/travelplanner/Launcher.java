@@ -5,6 +5,7 @@ import jade.core.ProfileImpl;
 import jade.core.Runtime;
 import jade.wrapper.AgentController;
 import jade.wrapper.ContainerController;
+import travelplanner.agents.MessageLog;
 
 import java.io.FileInputStream;
 import java.io.IOException;
@@ -27,6 +28,7 @@ public final class Launcher {
 
     public static void main(String[] args) throws Exception {
         Properties config = loadConfig(args.length > 0 ? args[0] : null);
+        MessageLog.configure(config);
 
         Runtime runtime = Runtime.instance();
         runtime.setCloseVM(true); // exit the JVM when the platform shuts down

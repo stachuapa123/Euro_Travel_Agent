@@ -221,7 +221,7 @@ class PlanNegotiationBehaviour extends Behaviour {
             accept.setPerformative(ACLMessage.ACCEPT_PROPOSAL);
             accept.setProtocol(NegotiationProtocol.PROTOCOL);
             accept.setContent(NegotiationProtocol.price(deal.agreedPrice));
-            myAgent.send(accept);
+            MessageLog.send(myAgent, accept);
             deal.booked = false;
             waiting.add(deal);
         }
@@ -246,7 +246,6 @@ class PlanNegotiationBehaviour extends Behaviour {
             }
             if (answer.getPerformative() == ACLMessage.INFORM) {
                 deal.booked = true;
-                log(deal.part.label() + " booked with " + deal.seller());
             } else if (answer.getPerformative() == ACLMessage.FAILURE) {
                 deal.failure = "booking failed: " + answer.getContent();
                 log(deal.part.label() + " with " + deal.seller() + ": " + deal.failure);
@@ -271,15 +270,15 @@ class PlanNegotiationBehaviour extends Behaviour {
             }
         }
         notes.add("plan " + plan.rank() + ": " + String.join("; ", problems) + " (rolled back)");
+        log("plan " + plan.rank() + " not booked, rollback: CANCEL the parts already booked");
         for (Deal deal : planDeals) {
             if (deal.booked) {
                 ACLMessage cancel = deal.proposal.createReply();
                 cancel.setPerformative(ACLMessage.CANCEL);
                 cancel.setProtocol(NegotiationProtocol.PROTOCOL);
-                myAgent.send(cancel);
+                MessageLog.send(myAgent, cancel);
                 deal.booked = false;
                 waiting.add(deal);
-                log("rollback: CANCEL " + deal.part.label() + " with " + deal.seller());
             }
         }
         deadline = System.currentTimeMillis() + ANSWER_TIMEOUT_MS;
@@ -330,7 +329,7 @@ class PlanNegotiationBehaviour extends Behaviour {
             if (!bookedHere) {
                 ACLMessage reject = p.createReply();
                 reject.setPerformative(ACLMessage.REJECT_PROPOSAL);
-                myAgent.send(reject);
+                MessageLog.send(myAgent, reject);
             }
         }
         while (myAgent.receive(template) != null) {

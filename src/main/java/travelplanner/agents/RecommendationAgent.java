@@ -74,7 +74,7 @@ public class RecommendationAgent extends Agent {
                     reply.setContent(e.getMessage());
                     reply.setPerformative(ACLMessage.FAILURE);
                 }
-                send(reply);
+                MessageLog.send(myAgent, reply);
             }
         });
     }
