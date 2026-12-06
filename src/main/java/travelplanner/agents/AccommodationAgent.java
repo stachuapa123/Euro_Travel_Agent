@@ -41,10 +41,19 @@ public class AccommodationAgent extends ProviderAgent {
         return properties.stream()
             .filter(p -> matches(p, request))
             .min(Comparator.comparingDouble(AccommodationOffer::nightlyPriceEur))
-            .map(p -> new Offer(p.nightlyPriceEur() * request.nights(),
+            .map(p -> new Offer(p.nightlyPriceEur() * request.nights(), minimumPrice(p, request.nights()),
                     p.describe() + ", " + request.nights() + " night(s) x " + price(p.nightlyPriceEur()) + " EUR",
                     p.offerFields(request.nights())))
             .orElse(null);
+    }
+
+    /**
+     * Hidden minimum for negotiation (the seller's reservation value), from the data:
+     * the total price less max_discount_percent when negotiation_enabled is yes, otherwise the full price.
+     */
+    private static double minimumPrice(AccommodationOffer p, int nights) {
+        double discount = p.negotiationEnabled() ? p.maxDiscountPercent() / 100.0 : 0;
+        return p.nightlyPriceEur() * nights * (1 - discount);
     }
 
     @Override

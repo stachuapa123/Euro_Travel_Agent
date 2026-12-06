@@ -11,6 +11,7 @@ import travelplanner.model.MessageFields;
 import travelplanner.model.TripPart;
 import travelplanner.model.TripRequest;
 import travelplanner.model.TripRequestCsv;
+import travelplanner.negotiation.RankedPlan;
 import travelplanner.recommendation.LegOffer;
 import travelplanner.recommendation.Plan;
 import travelplanner.recommendation.PlanScorer;
@@ -19,7 +20,7 @@ import travelplanner.recommendation.StayOffer;
 import travelplanner.recommendation.Weights;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -31,8 +32,8 @@ import java.util.Map;
  *
  * REQUEST content: the trip request CSV (header + row, see TripRequestCsv), then one proposal per line:
  *                  "agent=name;part=out|ret|stay;" followed by the provider's PROPOSE fields
- * INFORM content:  first line, the chosen provider per part, e.g. "out=transport1;ret=transport3;stay=hotel1";
- *                  then the ranking as readable text
+ * INFORM content:  one line per ranked plan, best first, e.g. "rank=1;out=transport1;ret=transport3;stay=hotel1;score=0.66"
+ *                  (see RankedPlan; the Planner negotiates them in this order), then the top plans as readable text
  * FAILURE content: the reason, when a part has no offer or the request cannot be read
  */
 public class RecommendationAgent extends Agent {
@@ -112,14 +113,18 @@ public class RecommendationAgent extends Agent {
 
         PlanScorer scorer = new PlanScorer(trip);
         List<ScoredPlan> ranking = scorer.rank(Plan.allCombinations(outbound, ret, stays));
-        Plan best = ranking.get(0).plan();
 
-        Map<String, String> chosen = new LinkedHashMap<>();
-        chosen.put(TripPart.OUTBOUND.key(), best.outbound().agent());
-        chosen.put(TripPart.RETURN.key(), best.ret().agent());
-        chosen.put(TripPart.STAY.key(), best.stay().agent());
-
-        StringBuilder out = new StringBuilder(MessageFields.write(chosen)).append('\n');
+        // Every ranked plan as a line the Planner can read: it negotiates them in this order and falls
+        // back to the next one when a plan fails (a ranked list, not only the best)
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < ranking.size(); i++) {
+            ScoredPlan s = ranking.get(i);
+            Map<TripPart, String> agents = new EnumMap<>(TripPart.class);
+            agents.put(TripPart.OUTBOUND, s.plan().outbound().agent());
+            agents.put(TripPart.RETURN, s.plan().ret().agent());
+            agents.put(TripPart.STAY, s.plan().stay().agent());
+            out.append(new RankedPlan(i + 1, agents, s.total()).toLine()).append('\n');
+        }
         Weights w = scorer.weights();
         out.append(String.format(Locale.ROOT,
                 "Ranking of %d plan(s) for priority %s (weights: price %.2f, time %.2f, comfort %.2f; budget %s EUR):",

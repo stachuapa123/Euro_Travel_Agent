@@ -17,7 +17,10 @@ What each file in the project does, and how crucial it is.
 | `model/TripRequest.java` | The trip request data + validation | **9** |
 | `config.properties` | Platform settings and agent list | **9** |
 | `agents/PlannerAgent.java` | Coordinates round-trip CFPs, recommendation, booking | **9** |
-| `agents/ProviderAgent.java` | Shared seller side: DF, PROPOSE/REFUSE, INFORM/FAILURE | **9** |
+| `agents/PlanNegotiationBehaviour.java` | Buyer side: negotiate the ranked plans, commit, rollback, fallback | **9** |
+| `agents/PartNegotiationBehaviour.java` | Buyer side: alternating offers for one part with one seller | **8** |
+| `negotiation/*.java` | Concession formula, buyer and seller strategies, message format | **8** |
+| `agents/ProviderAgent.java` | Shared seller side: DF, PROPOSE/REFUSE, negotiation, INFORM/FAILURE | **9** |
 | `agents/TransportAgent.java` | Offers connections from the transport data | **8** |
 | `agents/AccommodationAgent.java` | Offers stays from the accommodation data | **8** |
 | `agents/UserAgent.java` | Represents the traveller | **8** |
@@ -75,12 +78,40 @@ The coordinator and buyer. Each trip request (keyed by `request_id`) is a round 
 2. searches the DF for `transport` and `accommodation` providers and sends the CFPs: the trip to the transport providers (outbound), the trip with origin and destination swapped to the transport providers (return), and the trip to the accommodation providers (stay)
 3. collects PROPOSE/REFUSE answers; if a part got no offer at all, it rejects the offers it has and replies FAILURE to the user, naming the missing part(s)
 4. sends the trip request and the proposals to the Recommendation agent
-5. sends ACCEPT_PROPOSAL to the chosen offer of each part and REJECT_PROPOSAL to the rest
-6. waits for the INFORM confirmations, then sends the final plan (outbound, return, stay, total) and the Recommender's ranking to the user
+5. starts a `PlanNegotiationBehaviour` with the Recommender's ranked plans (see below)
+6. when it ends, sends the booked plan (asked and agreed price per part, savings, score) or the reason for the failure, with the Recommender's ranking, to the user
 
-A message it can't read fails only its own request (FAILURE to the user); the other requests go on.
+A message it can't read fails only its own request (FAILURE to the user); the other requests go on. Its main loop takes every message except the negotiation ones (`protocol=travel-negotiation`), which belong to the negotiation behaviours.
 
-**Why 9:** it's the centre of the system and covers DF discovery and the CFP protocol (checkpoint 2). Still missing: negotiation and timeouts.
+**Why 9:** it's the centre of the system and covers DF discovery and the CFP protocol (checkpoint 2). Still missing: timeouts while collecting the CFP answers.
+
+### `PlanNegotiationBehaviour.java`: 9/10
+The Planner's buyer side for one request, after the ranking (Stage 1: commit only when the outbound trip, the return trip and the stay all agreed on a price; if a part fails, release the others and try the next plan). For each ranked plan, best first:
+1. **Parallel negotiation:** the parts without a deal yet are negotiated at the same time, one `PartNegotiationBehaviour` each inside a `ParallelBehaviour` (WHEN_ALL)
+2. **Commit:** when all three agreed, ACCEPT_PROPOSAL with the agreed price to each seller, then wait for INFORM (booked) or FAILURE
+3. **Rollback:** if a booking fails, CANCEL to the parts already booked (Cancel meta-protocol)
+4. **Fallback:** the failed part (that seller for that part) is ruled out and the next plan is tried; plans using it are skipped. Deals already reached are reused, not negotiated again.
+
+At the end, every offer that wasn't booked is released with REJECT_PROPOSAL. Answers are awaited with a 5 s timeout.
+
+**Why 9:** it is the negotiation step of the final demo (negotiate → agree → final plan with the negotiation outcome).
+
+### `PartNegotiationBehaviour.java`: 8/10
+Alternating offers with one seller for one part: the Planner sends PROPOSE `price=...;round=...`; the seller answers ACCEPT_PROPOSAL (deal), REJECT_PROPOSAL with its counter-offer, or REFUSE (it withdraws). `BuyerStrategy` decides whether to accept the counter (by proposing exactly that price), counter again or withdraw. A generic `Behaviour` with a step state machine; it waits with `block(ms)` and receives only its own replies (same protocol, conversation-id and sender). Not negotiated when the request has `negotiation_enabled=no` or the stay offer has `negotiable=no`: the asked price is the deal.
+
+**Why 8:** the bilateral negotiation itself.
+
+### `negotiation/` (`Concession`, `ConcessionStrategy`, `BuyerStrategy`, `SellerStrategy`, `Move`, `RankedPlan`, `NegotiationProtocol`): 8/10
+Plain Java without JADE, so it can be tested on its own:
+- `Concession`: `p(t) = p0 + (pr - p0) * (t/T)^beta`, never beyond the reservation value pr
+- `ConcessionStrategy`: Boulware (beta 3), linear (1), Conceder (1/3); the buyer's comes from the priority: `LOW_COST` Boulware, `FAST`/`COMFORT` Conceder, `BALANCED` linear
+- `BuyerStrategy`: opening offer 80% of the asked price; reservation value min(asked price, the user's limit for that part + 15%), never sent; deadline 5 rounds; accept a counter that is no higher than its next offer
+- `SellerStrategy`: placeholder linear seller from the asked price down to a hidden minimum in 6 rounds, withdraws after that
+- `Move`: accept, counter or withdraw
+- `RankedPlan`: one line of the Recommender's ranking (`rank=1;out=...;ret=...;stay=...;score=0.66`)
+- `NegotiationProtocol`: the protocol name and the `price`/`round` content
+
+**Why 8:** the negotiation algorithm, required by the course.
 
 ### `UserAgent.java`: 8/10
 Represents the traveller. It gets requests from the UI, sends each to the Planner as a REQUEST with CSV content, and shows the replies: AGREE as progress, INFORM as the result, REFUSE/FAILURE/NOT_UNDERSTOOD as errors. On quit, it shuts down the platform.
@@ -88,7 +119,7 @@ Represents the traveller. It gets requests from the UI, sends each to the Planne
 **Why 8:** it's the entry point for every request and one of the required agent roles.
 
 ### `RecommendationAgent.java`: 9/10
-Registers in the DF as `recommendation`. It receives the trip request and all proposals from the Planner (one per line: `agent=...;part=...;` plus the provider's PROPOSE fields), combines them into every possible round trip (outbound x return x stay) and ranks them with `PlanScorer`. It replies INFORM with the best plan's provider per part on the first line, e.g. `out=transport1;ret=transport2;stay=hotel1`, followed by the top 3 plans with their score breakdown, which the Planner shows to the user. FAILURE when a part has no offer or the request can't be read.
+Registers in the DF as `recommendation`. It receives the trip request and all proposals from the Planner (one per line: `agent=...;part=...;` plus the provider's PROPOSE fields), combines them into every possible round trip (outbound x return x stay) and ranks them with `PlanScorer`. It replies INFORM with one line per ranked plan, best first, e.g. `rank=1;out=transport1;ret=transport2;stay=hotel1;score=0.66` (the Planner negotiates them in this order), followed by the top 3 plans with their score breakdown, which the Planner shows to the user. FAILURE when a part has no offer or the request can't be read.
 
 **Why 9:** the recommendation algorithm is one of the course's required algorithms.
 
@@ -109,15 +140,19 @@ Every part is 0–1 and measured against the user's own limits or fixed scales, 
 ### `ProviderAgent.java`: 9/10
 Abstract base of the Transport and Accommodation agents. It registers in the DF under `transport` or `accommodation` and runs the seller side of the protocol. It keeps one open offer per conversation-id, so a transport provider can hold an outbound and a return offer for the same request:
 - CFP with the trip request CSV: PROPOSE with the offer's fields when something matches, otherwise REFUSE with the reason (also when the CFP can't be read, so the Planner's answer count always adds up)
-- ACCEPT_PROPOSAL: INFORM `Booking confirmed: ...`, or FAILURE when no offer is open for that conversation
+- PROPOSE from the Planner (negotiation, `price` and `round`): ACCEPT_PROPOSAL, REJECT_PROPOSAL with a counter-offer, or REFUSE when it withdraws, decided by `SellerStrategy`
+- ACCEPT_PROPOSAL (with the agreed `price`): INFORM `Booking confirmed: ...`, or FAILURE when no offer is open or the price wasn't agreed
+- CANCEL: undoes the booking and answers INFORM; the offer stays open
 - REJECT_PROPOSAL: drops the open offer, no reply
+
+Each offer has a hidden minimum price (never sent): stays drop by up to `max_discount_percent` when `negotiation_enabled` is yes, transport by up to 10% (the data has no discount column).
 
 PROPOSE content is `key=value` pairs (see `MessageFields`): `type`, `price` (total EUR), the facts of the offer, and `desc` (one-line text) last, e.g.
 `type=transport;price=72.84;offerId=T0402;mode=TRAIN;provider=DanubeExpress;from=Krakow;to=Warsaw;departure=05:05;arrival=07:53;durationMin=168;transfers=0;comfort=4.4;refundable=no;desc=...`
 
 The config values in parentheses are filters (operators or property types); none means the whole dataset.
 
-**Why 9:** all six providers run on it. Negotiation (Boulware, linear and Conceder strategies, hidden minimum prices, round limits) will be added here.
+**Why 9:** all six providers run on it. The seller negotiation is a simple linear placeholder; the Boulware and Conceder seller strategies are still to be added (a different beta in `Concession`).
 
 ### `TransportAgent.java`: 8/10
 Loads `europe_travel_transport.csv`, keeps the connections of its operators, and proposes the cheapest one for the requested leg (origin to destination; for the return trip the Planner sends the request with the two swapped) that fits the preferred mode, `max_transport_duration_min` and `max_transport_eur`. The config runs three instances: rail operators, airline operators, and a mixed group.
@@ -130,9 +165,11 @@ Loads `europe_travel_accommodation.csv`, keeps the property types it was given, 
 **Why 8:** one of the required agent roles.
 
 ### `DummyProviderAgent.java`: 2/10
-Fixed-offer Transport/Accommodation agent: always proposes the price and description given in the config, plus fixed values for the fields the Recommender scores (duration, changes, comfort / stars, rating, distance, breakfast), and always confirms. No longer in the default config; kept for quick tests.
+Fixed-offer Transport/Accommodation agent: always proposes the price and description given in the config, plus fixed values for the fields the Recommender scores (duration, changes, comfort / stars, rating, distance, breakfast). It never lowers its price in a negotiation. It confirms bookings, or, with a 4th argument `failBooking`, answers FAILURE, which shows the Planner's rollback and fallback, e.g.
+`hotel4:travelplanner.agents.DummyProviderAgent(accommodation,50,Test hotel,failBooking)`.
+No longer in the default config; kept for quick tests.
 
-**Why 2:** replaced by `TransportAgent` and `AccommodationAgent`.
+**Why 2:** replaced by `TransportAgent` and `AccommodationAgent`; only for tests.
 
 ---
 
@@ -174,7 +211,7 @@ Reads and writes message content as `key=value` pairs separated by `;` (offers, 
 **Why 8:** it defines the offer format shared by the providers, the Planner and the Recommender.
 
 ### `TransportOption.java`, `AccommodationOffer.java`: 7/10
-One row of the transport and accommodation datasets, with every CSV column as a typed field. `fromCsvRow` parses a line, `describe()` gives the one-line text and `offerFields()` the facts sent in PROPOSE messages (duration, changes, comfort; stars, rating, distance, breakfast, ...). `AccommodationOffer` also keeps `negotiation_enabled` and `max_discount_percent` for the negotiation step; `max_discount_percent` is not sent, because it is the provider's private limit.
+One row of the transport and accommodation datasets, with every CSV column as a typed field. `fromCsvRow` parses a line, `describe()` gives the one-line text and `offerFields()` the facts sent in PROPOSE messages (duration, changes, comfort; stars, rating, distance, breakfast, ...). `AccommodationOffer` also keeps `negotiation_enabled` and `max_discount_percent`, which give the provider's hidden minimum price; `max_discount_percent` is not sent, because it is the provider's private limit.
 
 **Why 7:** the providers' data representation.
 

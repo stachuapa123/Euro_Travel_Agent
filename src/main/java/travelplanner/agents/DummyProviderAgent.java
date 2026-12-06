@@ -8,17 +8,22 @@ import jade.domain.FIPAAgentManagement.ServiceDescription;
 import jade.domain.FIPAException;
 import jade.lang.acl.ACLMessage;
 import travelplanner.model.MessageFields;
+import travelplanner.negotiation.NegotiationProtocol;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Placeholder Transport / Accommodation agent: always offers the same thing and always confirms.
- * Arguments (from config): service type, price in EUR, description. Example:
+ * Placeholder Transport / Accommodation agent: always offers the same thing at a fixed price.
+ * Arguments (from config): service type, price in EUR, description, and optionally failBooking. Example:
  *   transport1:travelplanner.agents.DummyProviderAgent(transport,120,Train 4h 30min)
  *
  * PROPOSE content: type=...;price=...;desc=... (key=value, see MessageFields), plus fixed values
  * for the fields the Recommender scores (duration, changes, comfort / stars, rating, distance, breakfast)
+ *
+ * Negotiation (see NegotiationProtocol): it never lowers its price, so every buyer offer below it gets
+ * REJECT_PROPOSAL with the same price. ACCEPT_PROPOSAL is confirmed with INFORM, or answered with FAILURE
+ * when failBooking is given: a way to see the Planner's rollback (CANCEL) and fallback to the next plan.
  */
 public class DummyProviderAgent extends Agent {
 
@@ -26,6 +31,8 @@ public class DummyProviderAgent extends Agent {
     protected void setup() {
         Object[] args = getArguments(); // [0] is the config, then the values from config.properties
         String type = (String) args[1];
+        double fixedPrice = Double.parseDouble((String) args[2]);
+        boolean failBooking = args.length > 4 && "failBooking".equalsIgnoreCase(((String) args[4]).trim());
         Map<String, String> fields = new LinkedHashMap<>();
         fields.put("type", type);
         fields.put("price", (String) args[2]);
@@ -64,14 +71,33 @@ public class DummyProviderAgent extends Agent {
                     return;
                 }
                 ACLMessage reply = msg.createReply();
-                if (msg.getPerformative() == ACLMessage.CFP) {
-                    reply.setPerformative(ACLMessage.PROPOSE);
-                    reply.setContent(offer);
-                } else if (msg.getPerformative() == ACLMessage.ACCEPT_PROPOSAL) {
-                    reply.setPerformative(ACLMessage.INFORM);
-                    reply.setContent("Booking confirmed");
-                } else {
-                    return; // REJECT_PROPOSAL or anything else: nothing to do
+                switch (msg.getPerformative()) {
+                    case ACLMessage.CFP -> {
+                        reply.setPerformative(ACLMessage.PROPOSE);
+                        reply.setContent(offer);
+                    }
+                    case ACLMessage.PROPOSE -> {
+                        double offered = NegotiationProtocol.priceOf(msg.getContent());
+                        if (offered >= fixedPrice) {
+                            reply.setPerformative(ACLMessage.ACCEPT_PROPOSAL);
+                            reply.setContent(NegotiationProtocol.price(offered));
+                        } else {
+                            reply.setPerformative(ACLMessage.REJECT_PROPOSAL);
+                            reply.setContent(NegotiationProtocol.offer(fixedPrice,
+                                    NegotiationProtocol.roundOf(msg.getContent())));
+                        }
+                    }
+                    case ACLMessage.ACCEPT_PROPOSAL -> {
+                        reply.setPerformative(failBooking ? ACLMessage.FAILURE : ACLMessage.INFORM);
+                        reply.setContent(failBooking ? "fully booked" : "Booking confirmed");
+                    }
+                    case ACLMessage.CANCEL -> {
+                        reply.setPerformative(ACLMessage.INFORM);
+                        reply.setContent("Booking cancelled");
+                    }
+                    default -> {
+                        return; // REJECT_PROPOSAL or anything else: nothing to do
+                    }
                 }
                 send(reply);
             }

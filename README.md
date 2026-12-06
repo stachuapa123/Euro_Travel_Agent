@@ -1,6 +1,6 @@
 # Multi-Agent Travel Planner
 
-A JADE multi-agent system that plans a round trip between European cities. Provider agents compete with offers, a Recommendation agent ranks the plans, and the Planner books the best one. Price negotiation is the next step (not implemented yet).
+A JADE multi-agent system that plans a round trip between European cities. Provider agents compete with offers, a Recommendation agent ranks the plans, and the Planner negotiates the prices of the best plan, books it, and falls back to the next plan if a part fails. The providers' side of the negotiation is still a simple placeholder.
 
 Group: Kacper Neumann, Bartłomiej Śliwa, Stanisław Apanasiewicz
 
@@ -35,23 +35,43 @@ java -jar target/travel-planner.jar path/to/my-config.properties
 
 The first build downloads JADE and the Maven plugins, so it takes a minute.
 
-Expected output: after the JADE startup log the console menu appears. Choose `3` and then `1` to send the first sample request; the providers' offers, the selected round trip and the ranking of the best plans follow:
+Expected output: after the JADE startup log the console menu appears. Choose `2` and paste this line (sample R0001 with negotiation switched on and priority `LOW_COST`):
 
 ```
-  [R0001] Planner agreed: sent CFP to 3 transport providers (outbound and return) and 3 accommodation providers
-[transport1] PROPOSE R0001: 72.84 EUR TRAIN DanubeExpress Krakow-Warsaw 05:05-07:53 2h 48min 0 changes
-...
-Selected plan:
-  outbound  TRAIN DanubeExpress Krakow-Warsaw 05:05-07:53 2h 48min 0 changes    72.84 EUR  (transport1)
-  return    AIR AtlanticDemo Warsaw-Krakow 09:18-11:16 1h 58min 0 changes   123.86 EUR  (transport2)
-  stay      Hotel Canal Stay 615, Warsaw, 4*, rating 8.6, 4.8 km from centre, breakfast, 5 night(s) x 41.58 EUR   207.90 EUR  (hotel1)
-  Total: 404.60 EUR
+R9001,Krakow,Warsaw,243.87,199.25,5,ANY,258,7.8,4.9,yes,LOW_COST
+```
 
-Ranking of 6 plan(s) for priority BALANCED (weights: price 0.33, time 0.33, comfort 0.33; budget 1483.99 EUR):
-1. score 0.66  (price 0.73, time 0.45, comfort 0.79)  total 404.60 EUR
-   outbound transport1 72.84 EUR, return transport2 123.86 EUR, stay hotel1 207.90 EUR
+The providers' offers, the negotiation rounds, the booked round trip and the ranking of the best plans follow:
+
+```
+  [R9001] Planner agreed: sent CFP to 3 transport providers (outbound and return) and 3 accommodation providers
+[transport1] PROPOSE R9001: 72.84 EUR TRAIN DanubeExpress Krakow-Warsaw 05:05-07:53 2h 48min 0 changes
+...
+[planner] R9001: plan 1 (score 0.68): out transport1, ret transport2, stay hotel1
+[planner] R9001/out with transport1: round 0: offers 58.27 EUR
+[transport1] R9001/out round 0: rejects 58.27 EUR, counter 71.63 EUR
+...
+[transport1] R9001/out round 5: accepts 66.77 EUR (asked 72.84)
+[planner] R9001: all parts agreed, booking plan 1
+...
+Selected plan: rank 1 of 6, score 0.68 at the asked prices
+  outbound  TRAIN DanubeExpress Krakow-Warsaw 05:05-07:53 2h 48min 0 changes  (transport1)
+            asked 72.84 EUR, agreed 66.77 EUR after 6 offer(s)
+  return    AIR AtlanticDemo Warsaw-Krakow 09:18-11:16 1h 58min 0 changes  (transport2)
+            asked 123.86 EUR, agreed 113.54 EUR after 6 offer(s)
+  stay      Hotel Canal Stay 615, Warsaw, 4*, rating 8.6, 4.8 km from centre, breakfast, 5 night(s) x 41.58 EUR  (hotel1)
+            asked 207.90 EUR, fixed price, not negotiated
+  Total: 388.21 EUR agreed (asked 404.60 EUR, saved 16.39 EUR = 4.1%)
+  Buyer strategy: BOULWARE (priority LOW_COST)
+
+Ranking of 6 plan(s) for priority LOW_COST (weights: price 0.60, time 0.20, comfort 0.20; budget 1483.99 EUR):
+1. score 0.68  (price 0.73, time 0.45, comfort 0.79)  total 404.60 EUR
 ...
 ```
+
+The sample requests (menu `3`) work the same way; those with `negotiation_enabled=no`, like R0001, are booked at the asked prices.
+
+To see a rollback and a fallback to the next plan, add a test hotel that accepts the negotiation but fails the booking to `agents=` in `config.properties`, e.g. `hotel4:travelplanner.agents.DummyProviderAgent(accommodation,50,Test hotel,failBooking);\`.
 
 Stop it with `Ctrl+C`. Set `jade.gui=true` in `config.properties` to open the JADE management GUI (useful for the Sniffer and for viewing the DF).
 

@@ -20,6 +20,12 @@ import java.util.Set;
  */
 public class TransportAgent extends ProviderAgent {
 
+    /**
+     * Placeholder hidden minimum for negotiation (the seller's reservation value):
+     * the transport data has no discount column, so every connection may drop up to 10% below its price.
+     */
+    private static final double MAX_DISCOUNT = 0.10;
+
     private List<TransportOption> options = List.of();
 
     @Override
@@ -41,7 +47,7 @@ public class TransportAgent extends ProviderAgent {
         return options.stream()
                 .filter(o -> matches(o, request))
                 .min(Comparator.comparingDouble(TransportOption::priceEur))
-                .map(o -> new Offer(o.priceEur(), o.describe(), o.offerFields()))
+                .map(o -> new Offer(o.priceEur(), o.priceEur() * (1 - MAX_DISCOUNT), o.describe(), o.offerFields()))
                 .orElse(null);
     }
 

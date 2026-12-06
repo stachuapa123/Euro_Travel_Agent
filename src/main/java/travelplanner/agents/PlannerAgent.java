@@ -8,13 +8,14 @@ import jade.domain.FIPAAgentManagement.DFAgentDescription;
 import jade.domain.FIPAAgentManagement.ServiceDescription;
 import jade.domain.FIPAException;
 import jade.lang.acl.ACLMessage;
-import travelplanner.model.MessageFields;
+import jade.lang.acl.MessageTemplate;
 import travelplanner.model.TripPart;
 import travelplanner.model.TripRequest;
 import travelplanner.model.TripRequestCsv;
+import travelplanner.negotiation.NegotiationProtocol;
+import travelplanner.negotiation.RankedPlan;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -30,10 +31,13 @@ import java.util.Map;
  *   Planner --CFP(trip)--> accommodation providers found in the DF               (R0001/stay)
  *   providers --PROPOSE/REFUSE--> Planner
  *   a part got no PROPOSE: Planner --REJECT_PROPOSAL--> all proposers, --FAILURE--> User
- *   Planner --REQUEST(trip + proposals)--> Recommender --INFORM(chosen per part + ranking)--> Planner
- *   Planner --ACCEPT_PROPOSAL--> chosen, --REJECT_PROPOSAL--> others
- *   chosen --INFORM--> Planner --INFORM(final plan)--> User
- * No negotiation or timeouts yet.
+ *   Planner --REQUEST(trip + proposals)--> Recommender --INFORM(ranked plans + ranking text)--> Planner
+ *   buyer side, PlanNegotiationBehaviour, for the ranked plans in order:
+ *     the three parts negotiated in parallel (PROPOSE <-> REJECT_PROPOSAL/ACCEPT_PROPOSAL, see NegotiationProtocol)
+ *     all agreed: Planner --ACCEPT_PROPOSAL(agreed price)--> sellers --INFORM/FAILURE--> Planner
+ *     a part fails: CANCEL what was booked, try the next plan
+ *   Planner --REJECT_PROPOSAL--> every offer not booked, --INFORM(final plan) or FAILURE--> User
+ * No timeouts yet while collecting the CFP answers.
  */
 public class PlannerAgent extends Agent {
 
@@ -41,21 +45,27 @@ public class PlannerAgent extends Agent {
     private static class Job {
         ACLMessage userRequest;
         TripRequest trip;
-        int waitingFor;                                  // answers still expected
+        int waitingFor;                                  // CFP answers still expected
         List<ACLMessage> proposals = new ArrayList<>();
-        List<ACLMessage> accepted = new ArrayList<>();
         String ranking = "";                             // the Recommender's ranking, as text
     }
 
     /** Jobs by request_id. */
     private final Map<String, Job> jobs = new HashMap<>();
 
+    /**
+     * Everything except the negotiation messages, which belong to the negotiation behaviours
+     * (the protocol parameter tells the conversations apart).
+     */
+    private static final MessageTemplate NOT_NEGOTIATION =
+            MessageTemplate.not(MessageTemplate.MatchProtocol(NegotiationProtocol.PROTOCOL));
+
     @Override
     protected void setup() {
         addBehaviour(new CyclicBehaviour(this) {
             @Override
             public void action() {
-                ACLMessage msg = receive();
+                ACLMessage msg = receive(NOT_NEGOTIATION);
                 if (msg == null) {
                     block();
                     return;
@@ -77,8 +87,6 @@ public class PlannerAgent extends Agent {
             case ACLMessage.INFORM -> {
                 if (fromRecommender(msg)) {
                     onRecommendation(msg);
-                } else {
-                    onConfirmation(msg);
                 }
             }
             case ACLMessage.FAILURE -> {
@@ -176,27 +184,34 @@ public class PlannerAgent extends Agent {
         send(request);
     }
 
-    // 3. Accept the recommended offer of each part, reject the rest
+    // 3. Negotiate the ranked plans, best first (buyer side, see PlanNegotiationBehaviour)
     private void onRecommendation(ACLMessage msg) {
         Job job = jobs.get(msg.getConversationId());
         if (job == null) {
             return;
         }
-        // First line: part key -> provider name; the rest: the ranking, shown to the user with the plan
-        String[] answer = msg.getContent().split("\n", 2);
-        Map<String, String> chosen = MessageFields.read(answer[0]);
-        job.ranking = answer.length > 1 ? answer[1] : "";
-        for (ACLMessage p : job.proposals) {
-            ACLMessage reply = p.createReply();
-            if (p.getSender().getLocalName().equals(chosen.get(partOf(p).key()))) {
-                reply.setPerformative(ACLMessage.ACCEPT_PROPOSAL);
-                job.accepted.add(p);
+        // One "rank=...;out=...;ret=...;stay=...;score=..." line per plan, then the ranking as text
+        List<RankedPlan> ranked = new ArrayList<>();
+        StringBuilder text = new StringBuilder();
+        for (String line : msg.getContent().split("\n")) {
+            if (RankedPlan.isPlanLine(line)) {
+                ranked.add(RankedPlan.parse(line));
             } else {
-                reply.setPerformative(ACLMessage.REJECT_PROPOSAL);
+                text.append(line).append('\n');
             }
-            send(reply);
         }
-        job.waitingFor = job.accepted.size();
+        job.ranking = text.toString().trim();
+        addBehaviour(new PlanNegotiationBehaviour(this, msg.getConversationId(), job.trip, job.proposals, ranked));
+    }
+
+    // 4. The negotiation ended: the booked plan or the reason it failed, with the ranking, to the user
+    void onNegotiationDone(String requestId, boolean success, String text) {
+        Job job = jobs.get(requestId);
+        if (job == null) {
+            return;
+        }
+        String content = job.ranking.isEmpty() ? text : text + "\n\n" + job.ranking;
+        finish(requestId, success ? ACLMessage.INFORM : ACLMessage.FAILURE, content);
     }
 
     private void onRecommendationFailure(ACLMessage msg) {
@@ -220,31 +235,11 @@ public class PlannerAgent extends Agent {
         }
     }
 
-    // 4. When every accepted provider confirmed, send the plan to the user
-    private void onConfirmation(ACLMessage msg) {
-        String requestId = requestIdOf(msg);
-        Job job = jobs.get(requestId);
-        if (job == null || --job.waitingFor > 0) {
-            return;
-        }
-        job.accepted.sort(Comparator.comparing(PlannerAgent::partOf));
-        StringBuilder plan = new StringBuilder("Selected plan:\n");
-        double total = 0;
-        for (ACLMessage p : job.accepted) {
-            Map<String, String> f = MessageFields.read(p.getContent());
-            plan.append(String.format("  %-9s %-30s %8s EUR  (%s)%n", partOf(p).label(), f.get("desc"), f.get("price"),
-                    p.getSender().getLocalName()));
-            total += MessageFields.number(f, "price");
-        }
-        plan.append("  Total: ").append(MessageFields.money(total)).append(" EUR");
-        if (!job.ranking.isEmpty()) {
-            plan.append("\n\n").append(job.ranking);
-        }
-        finish(requestId, ACLMessage.INFORM, plan.toString());
-    }
-
     private void finish(String requestId, int performative, String content) {
         Job job = jobs.remove(requestId);
+        if (job == null) {
+            return; // already finished, e.g. after an unreadable message
+        }
         ACLMessage reply = job.userRequest.createReply();
         reply.setPerformative(performative);
         reply.setContent(content);
@@ -261,14 +256,14 @@ public class PlannerAgent extends Agent {
     }
 
     /** "R0001" from a provider message with conversation-id "R0001/out". */
-    private static String requestIdOf(ACLMessage msg) {
+    static String requestIdOf(ACLMessage msg) {
         String id = msg.getConversationId();
         int slash = id == null ? -1 : id.lastIndexOf('/');
         return slash < 0 ? id : id.substring(0, slash);
     }
 
     /** The trip part of a provider message, from its conversation-id. */
-    private static TripPart partOf(ACLMessage msg) {
+    static TripPart partOf(ACLMessage msg) {
         String id = msg.getConversationId();
         return TripPart.fromKey(id.substring(id.lastIndexOf('/') + 1));
     }
