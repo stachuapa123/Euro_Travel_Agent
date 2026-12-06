@@ -99,7 +99,7 @@ At the end, every offer that wasn't booked is released with REJECT_PROPOSAL. Ans
 **Why 9:** it is the negotiation step of the final demo (negotiate → agree → final plan with the negotiation outcome).
 
 ### `PartNegotiationBehaviour.java`: 8/10
-Alternating offers with one seller for one part: the Planner sends PROPOSE `price=...;round=...`; the seller answers ACCEPT_PROPOSAL (deal), REJECT_PROPOSAL with its counter-offer, or REFUSE (it withdraws). `BuyerStrategy` decides whether to accept the counter (by proposing exactly that price), counter again or withdraw. A generic `Behaviour` with a step state machine; it waits with `block(ms)` and receives only its own replies (same protocol, conversation-id and sender). Not negotiated when the request has `negotiation_enabled=no` or the stay offer has `negotiable=no`: the asked price is the deal.
+Alternating offers with one seller for one part: the Planner sends PROPOSE `price=...;round=...`; the seller answers ACCEPT_PROPOSAL (deal at the buyer's offer; an answer with another price fails the part), REJECT_PROPOSAL with its counter-offer, or REFUSE (it withdraws). `BuyerStrategy` decides whether to accept the counter (by proposing exactly that price), counter again or withdraw. A generic `Behaviour` with a step state machine; it waits with `block(ms)` and receives only its own replies (same protocol, conversation-id and sender). Not negotiated when the request has `negotiation_enabled=no` or the stay offer has `negotiable=no`: the asked price is the deal.
 
 **Why 8:** the bilateral negotiation itself.
 

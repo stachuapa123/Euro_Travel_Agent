@@ -15,7 +15,7 @@ import travelplanner.negotiation.NegotiationProtocol;
  * with a counter-offer, PROPOSE, ACCEPT-PROPOSAL:
  *
  *   Planner --PROPOSE(price, round)--> seller
- *   seller --ACCEPT_PROPOSAL(price)-->  deal, the behaviour ends
+ *   seller --ACCEPT_PROPOSAL(price)-->  deal at the buyer's offer (any other price fails), the behaviour ends
  *   seller --REJECT_PROPOSAL(counter)--> BuyerStrategy.decide: accept the counter (propose exactly it),
  *                                        counter with the next offer, or withdraw
  *   seller --REFUSE-->                   the seller withdraws, the behaviour ends
@@ -114,7 +114,14 @@ class PartNegotiationBehaviour extends Behaviour {
     private void onAnswer(ACLMessage answer) {
         switch (answer.getPerformative()) {
             case ACLMessage.ACCEPT_PROPOSAL -> {
-                deal.agreedPrice = NegotiationProtocol.priceOf(answer.getContent());
+                // the seller accepts the buyer's offer, so the deal is that offer, which never exceeds the
+                // reservation value; a different price in the answer is not a deal
+                double accepted = NegotiationProtocol.priceOf(answer.getContent());
+                if (Math.abs(accepted - offer) > 0.005) {
+                    fail("the seller accepted " + money(accepted) + " EUR, but the offer was " + money(offer) + " EUR");
+                    return;
+                }
+                deal.agreedPrice = offer;
                 deal.offers = round + 1;
                 step = Step.DONE;
                 log("agreed at " + money(deal.agreedPrice) + " EUR after " + deal.offers + " offer(s)");

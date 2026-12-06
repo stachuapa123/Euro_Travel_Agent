@@ -16,7 +16,7 @@ import java.util.Map;
  *
  * Bilateral negotiation (PROPOSE, REJECT-PROPOSAL, PROPOSE, ACCEPT-PROPOSAL):
  *   Planner --PROPOSE(price, round)--> seller             the buyer's offer
- *   seller --ACCEPT_PROPOSAL(price)--> Planner            deal at that price (not booked yet)
+ *   seller --ACCEPT_PROPOSAL(price)--> Planner            deal at the buyer's price, repeated unchanged (not booked yet)
  *   seller --REJECT_PROPOSAL(price, round)--> Planner     rejected, with the seller's counter-offer
  *   seller --REFUSE(reason)--> Planner                    the seller withdraws
  * Commit and rollback (Contract Net award; Cancel meta-protocol):
